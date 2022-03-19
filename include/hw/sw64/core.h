@@ -90,6 +90,7 @@ typedef struct BoardState {
     MemoryRegion io_ep;
     MemoryRegion io_rtc;
     qemu_irq serial_irq;
+    uint32_t ofw_addr;
 } BoardState;
 
 typedef struct TimerState {

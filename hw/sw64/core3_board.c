@@ -369,10 +369,32 @@ void core3_board_init(MachineState *ms)
     core3_virt_build_smbios(core3ms);
 }
 
+static Property core3_main_pci_host_props[] = {
+    DEFINE_PROP_UINT32("ofw-addr", BoardState, ofw_addr, 0),
+    DEFINE_PROP_END_OF_LIST()
+};
+
+static char *core3_main_ofw_unit_address(const SysBusDevice *dev)
+{
+    BoardState *s = CORE3_BOARD(dev);
+    return g_strdup_printf("%x", s->ofw_addr);
+}
+
+static void core3_board_pcihost_class_init(ObjectClass *obj, void *data)
+{
+    DeviceClass *dc = DEVICE_CLASS(obj);
+    SysBusDeviceClass *sbc = SYS_BUS_DEVICE_CLASS(obj);
+
+    dc->props_ = core3_main_pci_host_props;
+    dc->fw_name = "pci";
+    sbc->explicit_ofw_unit_address = core3_main_ofw_unit_address;
+}
+
 static const TypeInfo swboard_pcihost_info = {
     .name = TYPE_CORE3_BOARD,
     .parent = TYPE_PCI_HOST_BRIDGE,
     .instance_size = sizeof(BoardState),
+    .class_init = core3_board_pcihost_class_init,
 };
 
 static void swboard_register_types(void)
