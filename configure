@@ -1003,6 +1003,10 @@ for opt do
   ;;
   --enable-vhost-net) vhost_net="yes"
   ;;
+  --disable-vt-iommu) vt_iommu="no"
+  ;;
+  --enable-vt-iommu) vt_iommu="yes"
+  ;;
   --disable-vhost-crypto) vhost_crypto="no"
   ;;
   --enable-vhost-crypto) vhost_crypto="yes"
@@ -1432,6 +1436,7 @@ cat << EOF
   membarrier      membarrier system call (for Linux 4.14+ or Windows)
   rdma            Enable RDMA-based migration
   pvrdma          Enable PVRDMA support
+  vt-iommu	  vt-iommu device support
   vhost-net       vhost-net kernel acceleration support
   vhost-vsock     virtio sockets device support
   vhost-scsi      vhost-scsi kernel target support
@@ -1890,6 +1895,12 @@ fi
 test "$vhost_kernel" = "" && vhost_kernel=$linux
 if test "$vhost_kernel" = "yes" && test "$linux" != "yes"; then
   error_exit "vhost-kernel is only available on Linux"
+fi
+
+# vt-iommu devices
+test "$vt_iommu" = "" && vt_iommu=$linux
+if test "$vt_iommu" = "yes" && test "$linux" != "yes"; then
+  error_exit "--enable-vt-iommu is only available on linux"
 fi
 
 # vhost-kernel devices
@@ -3444,6 +3455,9 @@ if test "$xen" = "enabled" ; then
   echo "CONFIG_XEN_CTRL_INTERFACE_VERSION=$xen_ctrl_version" >> $config_host_mak
   echo "XEN_CFLAGS=$xen_cflags" >> $config_host_mak
   echo "XEN_LIBS=$xen_libs" >> $config_host_mak
+fi
+if test "$vt_iommu" = "yes" ; then
+    echo "CONFIG_SW64_VT_IOMMU=y" >> $config_host_mak
 fi
 if test "$vhost_scsi" = "yes" ; then
   echo "CONFIG_VHOST_SCSI=y" >> $config_host_mak
