@@ -768,7 +768,6 @@ bool virtio_blk_handle_vq(VirtIOBlock *s, VirtQueue *vq)
     bool suppress_notifications = virtio_queue_get_notification(vq);
     bool progress = false;
 
-    aio_context_acquire(blk_get_aio_context(s->blk));
     blk_io_plug(s->blk);
 
     do {
@@ -795,7 +794,6 @@ bool virtio_blk_handle_vq(VirtIOBlock *s, VirtQueue *vq)
     }
 
     blk_io_unplug(s->blk);
-    aio_context_release(blk_get_aio_context(s->blk));
     return progress;
 }
 
@@ -825,11 +823,11 @@ void virtio_blk_process_queued_requests(VirtIOBlock *s, bool is_bh)
     VirtIOBlockReq *req;
     MultiReqBuffer mrb = {};
 
-    aio_context_acquire(blk_get_aio_context(s->conf.conf.blk));
     WITH_QEMU_LOCK_GUARD(&s->rq_lock) {
         req = s->rq;
         s->rq = NULL;
     }
+
     while (req) {
         VirtIOBlockReq *next = req->next;
         if (virtio_blk_handle_request(req, &mrb)) {
@@ -853,7 +851,6 @@ void virtio_blk_process_queued_requests(VirtIOBlock *s, bool is_bh)
     if (is_bh) {
         blk_dec_in_flight(s->conf.conf.blk);
     }
-    aio_context_release(blk_get_aio_context(s->conf.conf.blk));
 }
 
 static void virtio_blk_dma_restart_bh(void *opaque)
