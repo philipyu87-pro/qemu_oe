@@ -53,7 +53,8 @@ struct VirtIOBlockReq;
 struct VirtIOBlock {
     VirtIODevice parent_obj;
     BlockBackend *blk;
-    void *rq;
+    QemuMutex rq_lock;
+    void *rq; /* protected by rq_lock */
     QEMUBH *bh;
     VirtIOBlkConf conf;
     unsigned short sector_mask;
