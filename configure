@@ -1007,6 +1007,10 @@ for opt do
   ;;
   --enable-vhost-net) vhost_net="yes"
   ;;
+  --disable-vt-memhp) vt_memhp="no"
+  ;;
+  --enable-vt-memhp) vt_memhp="yes"
+  ;;
   --disable-vhost-crypto) vhost_crypto="no"
   ;;
   --enable-vhost-crypto) vhost_crypto="yes"
@@ -1436,7 +1440,8 @@ cat << EOF
   membarrier      membarrier system call (for Linux 4.14+ or Windows)
   rdma            Enable RDMA-based migration
   pvrdma          Enable PVRDMA support
-  vt-iommu	  vt-iommu device support
+  vt-iommu        vt-iommu device support
+  vt_memhp        vt-memhp support
   vhost-net       vhost-net kernel acceleration support
   vhost-vsock     virtio sockets device support
   vhost-scsi      vhost-scsi kernel target support
@@ -3451,7 +3456,10 @@ if test "$xen" = "enabled" ; then
   echo "XEN_LIBS=$xen_libs" >> $config_host_mak
 fi
 if test "$vt_iommu" = "yes" ; then
-    echo "CONFIG_SW64_VT_IOMMU=y" >> $config_host_mak
+  echo "CONFIG_SW64_VT_IOMMU=y" >> $config_host_mak
+fi
+if test "$vt_memhp" = "yes" ; then
+  echo "CONFIG_VT_MEMHOTPLUG=y" >> $config_host_mak
 fi
 if test "$vhost_scsi" = "yes" ; then
   echo "CONFIG_VHOST_SCSI=y" >> $config_host_mak
