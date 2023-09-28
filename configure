@@ -999,13 +999,13 @@ for opt do
   ;;
   --disable-crypto-afalg) crypto_afalg="no"
   ;;
-  --disable-vhost-net) vhost_net="no"
-  ;;
-  --enable-vhost-net) vhost_net="yes"
-  ;;
   --disable-vt-iommu) vt_iommu="no"
   ;;
   --enable-vt-iommu) vt_iommu="yes"
+  ;;
+  --disable-vhost-net) vhost_net="no"
+  ;;
+  --enable-vhost-net) vhost_net="yes"
   ;;
   --disable-vhost-crypto) vhost_crypto="no"
   ;;
@@ -1895,12 +1895,6 @@ fi
 test "$vhost_kernel" = "" && vhost_kernel=$linux
 if test "$vhost_kernel" = "yes" && test "$linux" != "yes"; then
   error_exit "vhost-kernel is only available on Linux"
-fi
-
-# vt-iommu devices
-test "$vt_iommu" = "" && vt_iommu=$linux
-if test "$vt_iommu" = "yes" && test "$linux" != "yes"; then
-  error_exit "--enable-vt-iommu is only available on linux"
 fi
 
 # vhost-kernel devices
