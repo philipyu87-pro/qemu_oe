@@ -252,13 +252,6 @@ static void core3_create_fdt(CORE3MachineState *c3ms)
                               "clock-frequency", 24000000);
         qemu_fdt_setprop_string(ms->fdt, "/soc/serial0@8801",
                                 "status", "okay");
-
-        qemu_fdt_add_subnode(ms->fdt, "/soc/fw_cfg@8049");
-        qemu_fdt_setprop_string(ms->fdt, "/soc/fw_cfg@8049",
-                                "compatible", "qemu,fw-cfg-mmio");
-        qemu_fdt_setprop(ms->fdt, "/soc/fw_cfg@8049", "dma-coherent", NULL, 0);
-        qemu_fdt_setprop_sized_cells(ms->fdt, "/soc/fw_cfg@8049",
-                                     "reg", 2, SW_FW_CFG_P_BASE, 2, 0x18);
     }
 }
 

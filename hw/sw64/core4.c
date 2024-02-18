@@ -76,6 +76,10 @@ static void core4_init(MachineState *machine)
         }
     }
 
+    if (sw64_load_dtb(machine, sunway_boot_params) < 0) {
+        exit(1);
+    }
+
     rom_add_blob_fixed("sunway_boot_params", (sunway_boot_params), 0x48, 0x90A100);
 }
 

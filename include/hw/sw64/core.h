@@ -63,6 +63,7 @@ struct CORE4MachineState {
     char *oem_table_id;
     const MemMapEntry *memmap;
     const int *irqmap;
+    int fdt_size;
 };
 
 #define TYPE_CORE4_MACHINE   MACHINE_TYPE_NAME("core4")

@@ -463,6 +463,20 @@ FWCfgState *sw64_create_fw_cfg(hwaddr addr)
     fw_cfg = fw_cfg_init_mem_wide(addr + 8, addr, 8,
 		                  addr + 16, &address_space_memory);
     fw_cfg_add_i16(fw_cfg, FW_CFG_NB_CPUS, smp_cpus);
+
+    if (!ms->dtb) {
+        char *nodename;
+
+        nodename = g_strdup_printf("/soc/fw_cfg@8049");
+        qemu_fdt_add_subnode(ms->fdt, nodename);
+        qemu_fdt_setprop_string(ms->fdt, nodename,
+                                "compatible", "qemu,fw-cfg-mmio");
+        qemu_fdt_setprop(ms->fdt, nodename, "dma-coherent", NULL, 0);
+        qemu_fdt_setprop_sized_cells(ms->fdt, nodename,
+                                     "reg", 2, addr, 2, 0x18);
+        g_free(nodename);
+    }
+
     return fw_cfg;
 }
 

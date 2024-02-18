@@ -18,6 +18,8 @@
 #include "sysemu/numa.h"
 #include "sysemu/kvm.h"
 #include "hw/pci/msi.h"
+#include "sysemu/device_tree.h"
+#include "qemu/datadir.h"
 
 #define CORE4_MAX_CPUS_MASK             0x3ff
 #define CORE4_CORES_SHIFT               10
@@ -153,6 +155,101 @@ static const MemoryRegionOps intpu_ops = {
         },
 };
 
+static void core4_create_fdt(CORE4MachineState *c4ms)
+{
+    uint32_t intc_phandle;
+    MachineState *ms = MACHINE(c4ms);
+
+    if (ms->dtb) {
+        char *filename;
+
+        filename = qemu_find_file(QEMU_FILE_TYPE_BIOS, ms->dtb);
+        if (!filename) {
+            fprintf(stderr, "Couldn't open dtb file %s\n", ms->dtb);
+            exit(1);
+        }
+
+        ms->fdt = load_device_tree(ms->dtb, &c4ms->fdt_size);
+        if (!ms->fdt) {
+            error_report("load_device_tree() failed");
+            exit(1);
+        }
+    } else {
+        ms->fdt = create_device_tree(&c4ms->fdt_size);
+        if (!ms->fdt) {
+            error_report("create_device_tree() failed");
+            exit(1);
+        }
+
+        qemu_fdt_setprop_string(ms->fdt, "/", "compatible", "sunway,chip4");
+        qemu_fdt_setprop_string(ms->fdt, "/", "model", "chip4");
+        qemu_fdt_setprop_cell(ms->fdt, "/", "#address-cells", 0x2);
+        qemu_fdt_setprop_cell(ms->fdt, "/", "#size-cells", 0x2);
+
+        qemu_fdt_add_subnode(ms->fdt, "/chosen");
+
+        qemu_fdt_add_subnode(ms->fdt, "/soc");
+        qemu_fdt_setprop_string(ms->fdt, "/soc", "compatible", "simple-bus");
+        qemu_fdt_setprop_cell(ms->fdt, "/soc", "#address-cells", 0x2);
+        qemu_fdt_setprop_cell(ms->fdt, "/soc", "#size-cells", 0x2);
+        qemu_fdt_setprop(ms->fdt, "/soc", "ranges", NULL, 0);
+
+        intc_phandle = qemu_fdt_alloc_phandle(ms->fdt);
+        qemu_fdt_add_subnode(ms->fdt, "/soc/interrupt-controller");
+        qemu_fdt_setprop_string(ms->fdt, "/soc/interrupt-controller",
+                                "compatible", "sw64,pintc_vt");
+        qemu_fdt_setprop(ms->fdt, "/soc/interrupt-controller",
+                         "interrupt-controller", NULL, 0);
+        qemu_fdt_setprop_cell(ms->fdt, "/soc/interrupt-controller",
+                              "sw64,node", 0);
+        qemu_fdt_setprop_cell(ms->fdt, "/soc/interrupt-controller",
+                              "sw64,irq-num", 16);
+        qemu_fdt_setprop_cell(ms->fdt, "/soc/interrupt-controller",
+                              "sw64,ver", 0x1);
+        qemu_fdt_setprop_cell(ms->fdt, "/soc/interrupt-controller",
+                              "#interrupt-cells", 0x1);
+        qemu_fdt_setprop_cell(ms->fdt, "/soc/interrupt-controller",
+                              "phandle", intc_phandle);
+
+        qemu_fdt_add_subnode(ms->fdt, "/soc/serial0@8801");
+        qemu_fdt_setprop_cell(ms->fdt, "/soc/serial0@8801",
+                              "#address-cells", 0x2);
+        qemu_fdt_setprop_cell(ms->fdt, "/soc/serial0@8801",
+                              "#size-cells", 0x2);
+        qemu_fdt_setprop_string(ms->fdt, "/soc/serial0@8801",
+                                "compatible", "ns16550a");
+        qemu_fdt_setprop_sized_cells(ms->fdt, "/soc/serial0@8801",
+                                     "reg", 2, 0x8801000003f8, 2, 0x10);
+        qemu_fdt_setprop_cell(ms->fdt, "/soc/serial0@8801",
+                              "interrupt-parent", intc_phandle);
+        qemu_fdt_setprop_cell(ms->fdt, "/soc/serial0@8801", "interrupts", 12);
+        qemu_fdt_setprop_cell(ms->fdt, "/soc/serial0@8801", "reg-shift", 0x0);
+        qemu_fdt_setprop_cell(ms->fdt, "/soc/serial0@8801",
+                              "reg-io-width", 0x1);
+        qemu_fdt_setprop_cell(ms->fdt, "/soc/serial0@8801",
+                              "clock-frequency", 20000000);
+        qemu_fdt_setprop_string(ms->fdt, "/soc/serial0@8801",
+                                "status", "okay");
+
+        qemu_fdt_add_subnode(ms->fdt, "/soc/misc0@8036");
+        qemu_fdt_setprop_cell(ms->fdt, "/soc/misc0@8036",
+                              "#address-cells", 0x2);
+        qemu_fdt_setprop_cell(ms->fdt, "/soc/misc0@8036", "#size-cells", 0x2);
+        qemu_fdt_setprop_string(ms->fdt, "/soc/misc0@8036",
+                                "compatible", "sw6,sunway-ged");
+        qemu_fdt_setprop_sized_cells(ms->fdt, "/soc/misc0@8036",
+                                     "reg", 2, 0x803600000000, 2, 0x20);
+        qemu_fdt_setprop_cell(ms->fdt, "/soc/misc0@8036",
+                              "interrupt-parent", intc_phandle);
+        qemu_fdt_setprop_cell(ms->fdt, "/soc/misc0@8036", "interrupts", 13);
+        qemu_fdt_setprop_cell(ms->fdt, "/soc/misc0@8036", "reg-shift", 0x0);
+        qemu_fdt_setprop_cell(ms->fdt, "/soc/misc0@8036", "reg-io-width", 0x8);
+        qemu_fdt_setprop_cell(ms->fdt, "/soc/misc0@8036",
+                              "clock-frequency", 20000000);
+        qemu_fdt_setprop_string(ms->fdt, "/soc/misc0@8036", "status", "okay");
+    }
+}
+
 static void core4_cpus_init(MachineState *ms)
 {
     int i;
@@ -232,6 +329,9 @@ void core4_board_init(MachineState *ms)
     uint64_t MB = 1024 * 1024;
     uint64_t GB = 1024 * MB;
     PCIBus *b;
+
+    /* Create device tree */
+    core4_create_fdt(core4ms);
 
     core4_cpus_init(ms);
 
