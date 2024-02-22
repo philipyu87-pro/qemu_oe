@@ -184,7 +184,7 @@ static void sw64_pm_class_init(ObjectClass *class, void *data)
     AcpiDeviceIfClass *adevc = ACPI_DEVICE_IF_CLASS(class);
 
     dc->desc = "SW64 PM";
-    dc->props_ = sw64_pm_properties;
+    device_class_set_props(dc, sw64_pm_properties);
 
     hc->plug = sw64_pm_device_plug_cb;
     hc->unplug_request = sw64_pm_unplug_request_cb;
