@@ -197,6 +197,12 @@ int kvm_arch_put_registers(CPUState *cs, int level)
         } else if (test_feature(env, SW64_FEATURE_CORE4)) {
             for (i = 0; i < 31; i++)
                 regs->c4_regs.r[i] = env->ir[i];
+
+            /* Using for guest kernel debugging */
+            if ((env->pc & 0x2) == 0) {
+                env->pc |= 0x2;
+            }
+            regs->c4_regs.pc = env->pc;
         }
     }
 
@@ -281,6 +287,12 @@ bool kvm_sw64_handle_debug(CPUState *cs, struct kvm_debug_exit_arch *debug_exit)
 
     /* Ensure PC is synchronised */
     kvm_cpu_synchronize_state(cs);
+
+    /* For gdb correctness, remove the mode bit if it exists */
+    if (env->pc & 0x2) {
+        env->pc &= ~0x2;
+        debug_exit->epc &= ~0x2;
+    }
 
     if (cs->singlestep_enabled) {
         return true;
