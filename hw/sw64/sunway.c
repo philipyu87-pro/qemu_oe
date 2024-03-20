@@ -38,6 +38,7 @@
 #define MAX_SATA_PORTS 6
 #define SW_PIN_TO_IRQ 16
 #define SW_FDT_BASE 0x2d00000ULL
+#define SW_BIOS_BASE 0x2f00000ULL
 #define SW_INITRD_BASE 0x3000000UL
 
 static uint64_t base_rtc;
@@ -292,6 +293,28 @@ void sw64_set_ram_size(ram_addr_t ram_size)
     return;
 }
 
+void sw64_clear_uefi_bios(void)
+{
+    unsigned long uefi_bios[1] = {0};
+
+    /* Clear the first 8 bytes of UEFI BIOS to ensure the correctness
+     * of reset process.
+     * */
+    rom_add_blob_fixed("uefi_bios", uefi_bios, 0x8, SW_BIOS_BASE);
+
+    return;
+}
+
+void sw64_clear_smp_rcb(void)
+{
+    unsigned long smp_rcb[4] = {0};
+
+    /* Clear the smp_rcb fields to ensure the correctness of reset process. */
+    rom_add_blob_fixed("smp_rcb", smp_rcb, 0x20, 0x820000);
+
+    return;
+}
+
 void sw64_load_hmcode(const char *hmcode_filename, uint64_t *hmcode_entry)
 {
     long size;
@@ -317,7 +340,7 @@ void sw64_find_and_load_bios(const char *bios_name)
 	exit(1);
     }
 
-    size = load_image_targphys(uefi_filename, 0x2f00000UL, -1);
+    size = load_image_targphys(uefi_filename, SW_BIOS_BASE, -1);
     if (size < 0) {
 	error_report("could not load virtual bios: '%s'", uefi_filename);
 	exit(1);
