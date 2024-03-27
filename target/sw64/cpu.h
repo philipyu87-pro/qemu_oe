@@ -135,7 +135,7 @@ struct ArchCPU {
     CPUNegativeOffsetState neg;
 
     uint64_t k_regs[164];
-    uint64_t k_vcb[51];
+    uint64_t k_vcb[98];
     QEMUTimer *alarm_timer;
     target_ulong irq;
     uint32_t cid;
