@@ -10,8 +10,8 @@ VMStateDescription vmstate_sw64_cpu = {
     .minimum_version_id = 1,
     .fields = (VMStateField[]) {
 #ifdef CONFIG_KVM
-	VMSTATE_UINTTL_ARRAY(k_regs, SW64CPU, 158),
-	VMSTATE_UINTTL_ARRAY(k_vcb, SW64CPU, 48),
+	VMSTATE_UINTTL_ARRAY(k_regs, SW64CPU, 164),
+	VMSTATE_UINTTL_ARRAY(k_vcb, SW64CPU, 51),
 #endif
 	VMSTATE_END_OF_LIST()
     }

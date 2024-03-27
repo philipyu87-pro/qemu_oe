@@ -8,6 +8,23 @@
 /*
  * for KVM_GET_REGS and KVM_SET_REGS
  */
+struct user_pt_regs {
+        unsigned long r[31];
+        unsigned long pc;
+        unsigned long pstate;
+};
+
+/* 256 bits aligned for simd */
+struct fpreg {
+        unsigned long v[4] __attribute__((aligned(32)));
+};
+
+struct user_fpsimd_state {
+        struct fpreg fp[31];
+        unsigned long fpcr;
+        unsigned long __reserved[3];
+};
+
 struct kvm_regs {
 	union {
 		struct {
@@ -22,15 +39,19 @@ struct kvm_regs {
 			unsigned long r16;
 			unsigned long r17;
 			unsigned long r18;
+			unsigned long reserved[6];
 		} c3_regs;
 		struct {
-			unsigned long r[31];
-			unsigned long fpcr;
-
-			unsigned long fp[124];
-			unsigned long ps;
-			unsigned long pc;
-		}c4_regs;
+			union {
+				struct user_pt_regs reg;
+				struct {
+					unsigned long r[31];
+					unsigned long pc;
+					unsigned long ps;
+				}
+			};
+			struct user_fpsimd_state fpstate;
+		} c4_regs;
 	};
 };
 

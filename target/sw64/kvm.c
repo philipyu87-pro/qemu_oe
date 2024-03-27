@@ -43,7 +43,6 @@ int kvm_sw64_vcpu_init(CPUState *cs)
         regs->c3_regs.pc = core3_init_pc;
     else if (test_feature(env, SW64_FEATURE_CORE4))
         regs->c4_regs.pc = core4_init_pc;
-
     return kvm_vcpu_ioctl(cs, KVM_SET_REGS, regs);
 }
 
@@ -85,7 +84,6 @@ void kvm_sw64_reset_vcpu(SW64CPU *cpu)
         regs->c3_regs.pc = core3_init_pc;
     else if (test_feature(env, SW64_FEATURE_CORE4))
         regs->c4_regs.pc = core4_init_pc;
-
     ret = kvm_vcpu_ioctl(cs, KVM_SET_REGS, regs);
     if (ret < 0) {
         fprintf(stderr, "kvm_sw64_vcpu_init failed: %s\n", strerror(-ret));
@@ -154,6 +152,7 @@ int kvm_arch_get_registers(CPUState *cs)
         else
            env->ir[30] = cpu->k_vcb[2];        //ksp
     } else if (test_feature(env, SW64_FEATURE_CORE4)) {
+        regs->c4_regs.r[30] =  cpu->k_vcb[44];
         for (i = 0; i < 31; i++)
             env->ir[i] = regs->c4_regs.r[i];
         env->pc = regs->c4_regs.pc;
@@ -192,14 +191,13 @@ int kvm_arch_put_registers(CPUState *cs, int level)
             regs->c3_regs.pc = env->pc;
         } else if (test_feature(env, SW64_FEATURE_CORE4)) {
             for (i = 0; i < 31; i++)
-               regs->c4_regs.r[i] = env->ir[i];
+		regs->c4_regs.r[i] = env->ir[i];
 
             /* Using for guest kernel debugging */
-            if ((env->pc & 0x2) == 0) {
-                env->pc |= 0x2;
-            }
-
-            regs->c4_regs.pc = env->pc;
+	    if ((env->pc & 0x2) == 0) {
+		    env->pc |= 0x2;
+	    }
+	    regs->c4_regs.pc = env->pc;
         }
     }
 
