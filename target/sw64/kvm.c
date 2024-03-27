@@ -42,7 +42,6 @@ int kvm_sw64_vcpu_init(CPUState *cs)
         regs->c3_regs.pc = core3_init_pc;
     else if (test_feature(env, SW64_FEATURE_CORE4))
         regs->c4_regs.pc = core4_init_pc;
-
     return kvm_vcpu_ioctl(cs, KVM_SET_REGS, regs);
 }
 
@@ -158,6 +157,7 @@ int kvm_arch_get_registers(CPUState *cs)
         else
             env->ir[30] = cpu->k_vcb[2];        //ksp
     } else if (test_feature(env, SW64_FEATURE_CORE4)) {
+        regs->c4_regs.r[30] =  cpu->k_vcb[44];
         for (i = 0; i < 31; i++)
             env->ir[i] = regs->c4_regs.r[i];
         env->pc = regs->c4_regs.pc;
