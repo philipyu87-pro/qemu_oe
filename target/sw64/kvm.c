@@ -205,7 +205,10 @@ int kvm_arch_put_registers(CPUState *cs, int level)
     if (ret < 0)
         return ret;
     cpu->k_vcb[15] = kvm_arch_vcpu_id(cs);
-    cpu->k_vcb[50] = 0x3; //csr_atc
+    /* Set initial value of CSR_ATC */
+    cpu->k_vcb[50] = 0x3;
+    /* Set initial value of CSR_PRI_BASE */
+    cpu->k_vcb[51] = 0x10000;
     fprintf(stderr,"vcpu %ld init.\n", cpu->k_vcb[15]);
 
     return kvm_vcpu_ioctl(cs, KVM_SW64_SET_VCB, &cpu->k_vcb);
