@@ -81,7 +81,6 @@ void kvm_sw64_reset_vcpu(SW64CPU *cpu)
     regs = (struct kvm_regs *)cpu->k_regs;
     if (test_feature(env, SW64_FEATURE_CORE3))
         regs->c3_regs.pc = core3_init_pc;
-    else if (test_feature(env, SW64_FEATURE_CORE4))
     else if (test_feature(env, SW64_FEATURE_CORE4)) {
         if (kvm_arch_vcpu_id(cs) == 0) {
             regs->c4_regs.r[16] = 0xDEED2024;
