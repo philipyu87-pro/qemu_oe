@@ -43,6 +43,7 @@
 
 static uint64_t base_rtc;
 static uint64_t last_update;
+unsigned long dtb_start_c4;
 
 void sw64_init_rtc_base_info(void)
 {
@@ -423,6 +424,9 @@ int sw64_load_dtb(MachineState *ms, BOOT_PARAMS *sunway_boot_params)
      * the DTB is copied again upon reset, even if addr points into RAM.
      */
     fdt_base = sunway_boot_params->dtb_start & (~0xfff0000000000000UL);
+
+    dtb_start_c4 = sunway_boot_params->dtb_start;
+
     rom_add_blob_fixed("dtb", ms->fdt, fdt_size, fdt_base);
 
     return 0;

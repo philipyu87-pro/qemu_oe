@@ -23,6 +23,7 @@
 #include "sysemu/numa.h"
 #include "hw/mem/pc-dimm.h"
 #include "qapi/error.h"
+#include "sysemu/device_tree.h"
 
 #define MAX_CPUS_CORE4 64
 #define C4_UEFI_BIOS_NAME "c4-uefi-bios-sw"
@@ -74,7 +75,16 @@ static void core4_init(MachineState *machine)
         sw64_load_kernel(kernel_filename, &kernel_entry, kernel_cmdline);
 
         if (initrd_filename) {
+            unsigned long initrd_end_va;
+
             sw64_load_initrd(initrd_filename, sunway_boot_params);
+            initrd_end_va = sunway_boot_params->initrd_start +
+                            (sunway_boot_params->initrd_size &
+                            (~0xfff0000000000000UL));
+            qemu_fdt_setprop_cell(machine->fdt, "/chosen", "linux,initrd-start",
+                                  sunway_boot_params->initrd_start);
+            qemu_fdt_setprop_cell(machine->fdt, "/chosen", "linux,initrd-end",
+                                  initrd_end_va);
         }
     }
 
@@ -82,6 +92,7 @@ static void core4_init(MachineState *machine)
         exit(1);
     }
 
+    /* Retained for forward compatibility */
     rom_add_blob_fixed("sunway_boot_params", (sunway_boot_params), 0x48, 0x90A100);
 }
 

@@ -174,6 +174,7 @@ static void core4_create_fdt(CORE4MachineState *c4ms)
             error_report("load_device_tree() failed");
             exit(1);
         }
+        goto update_bootargs;
     } else {
         ms->fdt = create_device_tree(&c4ms->fdt_size);
         if (!ms->fdt) {
@@ -247,6 +248,11 @@ static void core4_create_fdt(CORE4MachineState *c4ms)
         qemu_fdt_setprop_cell(ms->fdt, "/soc/misc0@8036",
                               "clock-frequency", 20000000);
         qemu_fdt_setprop_string(ms->fdt, "/soc/misc0@8036", "status", "okay");
+    }
+
+update_bootargs:
+    if (ms->kernel_cmdline) {
+        qemu_fdt_setprop_string(ms->fdt, "/chosen", "bootargs", ms->kernel_cmdline);
     }
 }
 
