@@ -60,6 +60,8 @@
 
 #define MCU_CLOCK 25000000
 
+#define PTE_MASK 0xbfffffffffffffff
+
 typedef struct CPUSW64State CPUSW64State;
 typedef CPUSW64State CPUArchState;
 typedef SW64CPU ArchCPU;

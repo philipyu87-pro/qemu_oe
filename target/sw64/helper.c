@@ -62,7 +62,7 @@ do_pgmiss:
         pt = (((addr>>52)&0x1) == 1) ? env->csr[C4_PTBR_SYS] : env->csr[C4_PTBR_USR];
     }
     index = (addr >> (TARGET_PAGE_BITS + 3 * TARGET_LEVEL_BITS)) & ((1 << TARGET_LEVEL_BITS)-1);
-    L1pte = ldq_phys_clear(cs, pt + index * 8);
+    L1pte = ldq_phys_clear(cs, pt + index * 8) & PTE_MASK;
     if ((L1pte & PTE_VALID) == 0) {
         ret = MM_K_TNV;
         goto exit;
@@ -78,7 +78,7 @@ do_pgmiss:
     pt = L1pte >> pte_pfn_s << TARGET_PAGE_BITS;
 
     index = (addr >> (TARGET_PAGE_BITS + 2 * TARGET_LEVEL_BITS)) & ((1 << TARGET_LEVEL_BITS)-1);
-    L2pte = ldq_phys_clear(cs, pt + index * 8);
+    L2pte = ldq_phys_clear(cs, pt + index * 8) & PTE_MASK;
 
     if ((L2pte & PTE_VALID) == 0) {
         ret = MM_K_TNV;
@@ -96,7 +96,7 @@ do_pgmiss:
     pt = L2pte >> pte_pfn_s << TARGET_PAGE_BITS;
 
     index = (addr >> (TARGET_PAGE_BITS + 1 * TARGET_LEVEL_BITS)) & ((1 << TARGET_LEVEL_BITS)-1);
-    L3pte = ldq_phys_clear(cs, pt + index * 8);
+    L3pte = ldq_phys_clear(cs, pt + index * 8) & PTE_MASK;
 
     if ((L3pte & PTE_VALID) == 0) {
         ret = MM_K_TNV;
@@ -114,7 +114,7 @@ do_pgmiss:
     pt = L3pte >> pte_pfn_s << TARGET_PAGE_BITS;
 
     index = (addr >> TARGET_PAGE_BITS) & ((1 << TARGET_LEVEL_BITS)-1);
-    L4pte = ldq_phys_clear(cs, pt + index * 8);
+    L4pte = ldq_phys_clear(cs, pt + index * 8) & PTE_MASK;
     if ((L4pte & PTE_VALID) == 0) {
         ret = MM_K_TNV;
         goto exit;
