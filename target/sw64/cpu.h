@@ -260,7 +260,7 @@ void sw64_cpu_list(void);
 #define CPU_INTERRUPT_MCHK CPU_INTERRUPT_TGT_EXT_2
 #define CPU_INTERRUPT_PCIE CPU_INTERRUPT_TGT_EXT_3
 #define CPU_INTERRUPT_WAKEUP CPU_INTERRUPT_TGT_EXT_3
-#define CPU_INTERRUPT_SLAVE CPU_INTERRUPT_TGT_EXT_4
+#define CPU_INTERRUPT_IINM CPU_INTERRUPT_TGT_EXT_4
 
 #define cpu_signal_handler cpu_sw64_signal_handler
 #define CPU_RESOLVING_TYPE TYPE_SW64_CPU
@@ -308,6 +308,7 @@ enum {
         SWCSR(PCIE_INT,         0x21),
         SWCSR(C4_TIMER_TH,      0x23),
         SWCSR(C4_TIMER_CTL,     0x24),
+        SWCSR(IINM,             0x2f),
         SWCSR(C4_DVA,           0x54),
         SWCSR(C4_DTB_UPCR,      0x58),
         SWCSR(C4_PTBR_SYS,      0x68),
@@ -331,6 +332,7 @@ enum {
     EXCP_NONE,
     EXCP_HALT,
     EXCP_II0,
+    EXCP_IINM,
     EXCP_OPCDEC,
     EXCP_CALL_SYS,
     EXCP_ARITH,

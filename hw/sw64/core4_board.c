@@ -130,9 +130,12 @@ static void intpu_write(void *opaque, hwaddr addr, uint64_t val,
 
     switch (addr) {
     case 0x00:
-	cpu_interrupt(qemu_get_cpu(val & 0x3f), CPU_INTERRUPT_II0);
-	cpu_current->env.csr[II_REQ] &= ~(1 << 20);
-	break;
+        if (((cpu_current->env.csr[II_REQ] >> 16) & 7) == 6)
+            cpu_interrupt(qemu_get_cpu(val & 0x3f), CPU_INTERRUPT_IINM);
+        else
+            cpu_interrupt(qemu_get_cpu(val & 0x3f), CPU_INTERRUPT_II0);
+        cpu_current->env.csr[II_REQ] &= ~(1 << 20);
+        break;
     default:
         fprintf(stderr, "Unsupported IPU addr: 0x%04lx\n", addr);
         break;

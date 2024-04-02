@@ -259,6 +259,7 @@ void sw64_cpu_do_interrupt(CPUState *cs)
         break;
     case EXCP_CLK_INTERRUPT:
     case EXCP_DEV_INTERRUPT:
+    case EXCP_IINM:
         if (test_feature(env, SW64_FEATURE_CORE3))
                 i = 0xE80;/* core3 */
         else if (test_feature(env, SW64_FEATURE_CORE4))
@@ -296,6 +297,13 @@ bool sw64_cpu_exec_interrupt(CPUState *cs, int interrupt_request)
         IER = INT_EN;
         INT_STAT = C4_INT_STAT;
 	PCI_INT = PCIE_INT;
+    }
+
+    if (interrupt_request & CPU_INTERRUPT_IINM) {
+        idx = EXCP_IINM;
+        env->csr[IINM] = 1UL << 1;
+        cs->interrupt_request &= ~CPU_INTERRUPT_IINM;
+        goto done;
     }
 
     if (interrupt_request & CPU_INTERRUPT_II0) {
@@ -458,6 +466,8 @@ void helper_write_csr(CPUSW64State *env, uint64_t index, uint64_t va)
     if (index == C4_INT_CLR) {
         env->csr[C4_INT_STAT] &= ~va;
     }
+    if (index == IINM)
+        env->csr[index] &= ~va;
     if ((index == C4_TIMER_CTL) && (va == 1)) {
         timer_mod(cpu->alarm_timer, qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) + env->csr[C4_TIMER_TH]);
     }
