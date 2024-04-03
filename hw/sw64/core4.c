@@ -55,17 +55,6 @@ static void core4_init(MachineState *machine)
     }
     sw64_load_hmcode(hmcode_filename, &hmcode_entry);
 
-    if (!kvm_enabled()) {
-	CPUState *cpu;
-	SW64CPU *sw64_cpu;
-	CPU_FOREACH(cpu) {
-	    sw64_cpu = SW64_CPU(cpu);
-	    sw64_cpu->env.pc = hmcode_entry;
-	    sw64_cpu->env.hm_entry = hmcode_entry;
-	    sw64_cpu->env.csr[CID] = sw64_cpu->cid;
-	    qemu_register_reset(sw64_cpu_reset, sw64_cpu);
-	}
-    }
     g_free(hmcode_filename);
 
     if (!kernel_filename)
@@ -94,6 +83,22 @@ static void core4_init(MachineState *machine)
 
     /* Retained for forward compatibility */
     rom_add_blob_fixed("sunway_boot_params", (sunway_boot_params), 0x48, 0x90A100);
+
+    if (!kvm_enabled()) {
+        CPUState *cpu;
+        SW64CPU *sw64_cpu;
+        CPU_FOREACH(cpu) {
+            sw64_cpu = SW64_CPU(cpu);
+            sw64_cpu->env.pc = hmcode_entry;
+            sw64_cpu->env.hm_entry = hmcode_entry;
+            sw64_cpu->env.csr[CID] = sw64_cpu->cid;
+            qemu_register_reset(sw64_cpu_reset, sw64_cpu);
+            if (sw64_cpu->cid == 0) {
+                sw64_cpu->env.ir[16] = 0xA2024;
+                sw64_cpu->env.ir[17] = dtb_start_c4;
+            }
+        }
+    }
 }
 
 static HotplugHandler *sw64_get_hotplug_handler(MachineState *machine,
