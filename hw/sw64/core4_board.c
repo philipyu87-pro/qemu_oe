@@ -158,6 +158,47 @@ static const MemoryRegionOps intpu_ops = {
         },
 };
 
+static void create_fdt_clk(CORE4MachineState *c4ms)
+{
+    FILE *fp;
+    char buff[64];
+    char *nodename;
+    unsigned long mclk_hz;
+    MachineState *ms = MACHINE(c4ms);
+
+    fp = fopen("/sys/kernel/debug/sw64/mclk_hz", "rb");
+    if (fp == NULL) {
+        fprintf(stderr, "%s: Failed to open file mclk_hz\n", __func__);
+        return;
+    }
+
+    if (fgets(buff, 64, fp) == NULL) {
+        fprintf(stderr, "%s: Error in reading mclk_hz\n", __func__);
+        return;
+    }
+
+    mclk_hz = atoi(buff);
+    fclose(fp);
+
+    qemu_fdt_add_subnode(ms->fdt, "/soc/clocks");
+
+    nodename = g_strdup_printf("/soc/clocks/mclk");
+    qemu_fdt_add_subnode(ms->fdt, nodename);
+    qemu_fdt_setprop_string(ms->fdt, nodename, "compatible", "sw64,mclk");
+    qemu_fdt_setprop_cell(ms->fdt, nodename, "clock-frequency", mclk_hz);
+    qemu_fdt_setprop_cell(ms->fdt, nodename, "#clock-cells", 0x0);
+    qemu_fdt_setprop_string(ms->fdt, nodename, "clock-output-names", "mclk");
+    g_free(nodename);
+
+    nodename = g_strdup_printf("/soc/clocks/extclk");
+    qemu_fdt_add_subnode(ms->fdt, nodename);
+    qemu_fdt_setprop_string(ms->fdt, nodename, "compatible", "sw64,extclk");
+    qemu_fdt_setprop_cell(ms->fdt, nodename, "clock-frequency", 0x0);
+    qemu_fdt_setprop_cell(ms->fdt, nodename, "#clock-cells", 0x0);
+    qemu_fdt_setprop_string(ms->fdt, nodename, "clock-output-names", "extclk");
+    g_free(nodename);
+}
+
 static void core4_create_fdt(CORE4MachineState *c4ms)
 {
     uint32_t intc_phandle;
@@ -251,6 +292,8 @@ static void core4_create_fdt(CORE4MachineState *c4ms)
         qemu_fdt_setprop_cell(ms->fdt, "/soc/misc0@8036",
                               "clock-frequency", 20000000);
         qemu_fdt_setprop_string(ms->fdt, "/soc/misc0@8036", "status", "okay");
+
+        create_fdt_clk(c4ms);
     }
 
 update_bootargs:
