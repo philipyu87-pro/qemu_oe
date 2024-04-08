@@ -170,11 +170,12 @@ int kvm_arch_put_registers(CPUState *cs, int level)
     int ret;
     SW64CPU *cpu = SW64_CPU(cs);
     struct kvm_regs *regs;
+    CPUSW64State *env = &cpu->env;
+
     regs = (struct kvm_regs *)cpu->k_regs;
 
     if (level == KVM_PUT_RUNTIME_STATE) {
         int i;
-        CPUSW64State *env = &cpu->env;
         if (test_feature(env, SW64_FEATURE_CORE3)) {
             for (i = 0; i < 16; i++)
                regs->c3_regs.r[i] = env->ir[i];
@@ -209,12 +210,16 @@ int kvm_arch_put_registers(CPUState *cs, int level)
     ret = kvm_vcpu_ioctl(cs, KVM_SET_REGS, regs);
     if (ret < 0)
         return ret;
+
     cpu->k_vcb[15] = kvm_arch_vcpu_id(cs);
-    /* Set initial value of CSR_ATC */
-    cpu->k_vcb[50] = 0x3;
-    /* Set initial value of CSR_PRI_BASE */
-    cpu->k_vcb[51] = 0x10000;
     fprintf(stderr,"vcpu %ld init.\n", cpu->k_vcb[15]);
+
+    if (test_feature(env, SW64_FEATURE_CORE4)) {
+        /* Set initial value of CSR_ATC */
+        cpu->k_vcb[50] = 0x3;
+        /* Set initial value of CSR_PRI_BASE */
+        cpu->k_vcb[51] = 0x10000;
+    }
 
     return kvm_vcpu_ioctl(cs, KVM_SW64_SET_VCB, &cpu->k_vcb);
 }
