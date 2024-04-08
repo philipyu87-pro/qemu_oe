@@ -69,6 +69,10 @@ static uint64_t mcu_read(void *opaque, hwaddr addr, unsigned size)
 	    ret += max_cpus & CORE3_MAX_CPUS_MASK;
 	}
 	break;
+    case 0x0680:
+    /* INIT_CTL */
+        ret = 0x3ae0000ddd9;
+        break;
     case 0x0780:
     /* CORE_ONLINE */
         ret = convert_bit(smp_cpus);

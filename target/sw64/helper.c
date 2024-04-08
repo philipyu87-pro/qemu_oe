@@ -422,7 +422,7 @@ void cpu_sw64_store_fpcr(CPUSW64State* env, uint64_t val) {
 
 uint64_t helper_read_csr(CPUSW64State *env, uint64_t index)
 {
-    if (index == C3_PRI_BASE)
+    if ((index == C3_PRI_BASE) || (index == C4_PRI_BASE))
         env->csr[index] = 0x10000;
 #ifndef CONFIG_USER_ONLY
     if (index == SHTCLOCK)

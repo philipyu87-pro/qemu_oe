@@ -57,6 +57,14 @@ static uint64_t spbu_read(void *opaque, hwaddr addr, unsigned size)
 	    ret += max_cpus & CORE4_MAX_CPUS_MASK;
 	}
 	break;
+    case 0x3a00:
+        /* CLU_LV2_SEL_H */
+        ret = 1;
+        break;
+    case 0x0680:
+        /* INIT_CTL */
+        ret = 0x3ae0007802c;
+        break;
     case 0x0780:
         /* CORE_ONLINE */
         ret = convert_bit(smp_cpus);

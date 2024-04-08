@@ -301,6 +301,7 @@ enum {
         SWCSR(C3_DVA,           0x4e),
         SWCSR(C3_DTB_PCR,       0x47),
 /* core4 csr */
+        SWCSR(C4_PRI_BASE,      0xf),
         SWCSR(C4_UPCR,          0x15),
         SWCSR(INT_EN,           0x1a),
         SWCSR(C4_INT_STAT,      0x1b),
