@@ -423,7 +423,7 @@ static void gen_rsign_mask(TCGv v0, TCGv v1,int size)
 
 static inline void gen_load_mem(
     DisasContext *ctx, void (*tcg_gen_qemu_load)(TCGv t0, TCGv t1, int flags),
-    int ra, int rb, int32_t disp16, bool fp, bool clear)
+    int ra, int rb, int32_t disp16, bool fp, uint64_t mask)
 {
     TCGv tmp, addr, va;
 
@@ -444,9 +444,9 @@ static inline void gen_load_mem(
         tcg_gen_mov_i64(tmp, addr);
         addr = tmp;
     }
-    if (clear) {
-        tcg_gen_andi_i64(tmp, addr, ~0x7UL);
-        addr = tmp;
+
+    if (mask) {
+        tcg_gen_andi_i64(addr, addr, mask);
     }
 
     va = (fp ? cpu_fr[ra] : load_gir(ctx, ra));
@@ -458,7 +458,7 @@ static inline void gen_load_mem(
 
 static inline void gen_store_mem(
     DisasContext *ctx, void (*tcg_gen_qemu_store)(TCGv t0, TCGv t1, int flags),
-    int ra, int rb, int32_t disp16, bool fp, bool clear)
+    int ra, int rb, int32_t disp16, bool fp, uint64_t mask)
 {
     TCGv tmp, addr, va;
 
@@ -471,9 +471,9 @@ static inline void gen_store_mem(
         tcg_gen_mov_i64(tmp, addr);
         addr = tmp;
     }
-    if (clear) {
-        tcg_gen_andi_i64(tmp, addr, ~0x7);
-        addr = tmp;
+
+    if (mask) {
+        tcg_gen_andi_i64(addr, addr, mask);
     }
     va = (fp ? cpu_fr[ra] : load_gir(ctx, ra));
 
@@ -485,7 +485,7 @@ static inline void gen_store_mem(
 static void cal_with_iregs_2(DisasContext *ctx, TCGv vc, TCGv va, TCGv vb,
                              int32_t disp13, uint16_t fn)
 {
-    TCGv tmp, t1;
+    TCGv tmp, t1, tmp1;
     TCGv_i32 tmpa, tmpb, tmpc;
 
     switch (fn & 0xff) {
@@ -806,11 +806,13 @@ static void cal_with_iregs_2(DisasContext *ctx, TCGv vc, TCGv va, TCGv vb,
         /* SLLW */
         arch_assert(test_feature(ctx->env, SW64_FEATURE_CORE4));
         tmp = tcg_temp_new();
+        tmp1 = tcg_temp_new();
         tcg_gen_andi_i64(tmp, vb, 0x1f);
-        tcg_gen_ext32u_i64(va, va);
-        tcg_gen_shl_i64(vc, va, tmp);
+        tcg_gen_ext32u_i64(tmp1, va);
+        tcg_gen_shl_i64(vc, tmp1, tmp);
         tcg_gen_ext32u_i64(vc, vc);
         tcg_temp_free(tmp);
+        tcg_temp_free(tmp1);
         break;
     case 0x4D:
         /* SRLW */
@@ -5111,15 +5113,15 @@ DisasJumpType translate_one(DisasContextBase *dcbase, uint32_t insn,
             break;
         case 0x24:
             /* LDL_U */
-            gen_load_mem(ctx, &tcg_gen_qemu_ld64, ra, rb, disp16, 0, 1);
+            gen_load_mem(ctx, &tcg_gen_qemu_ld64, ra, rb, disp16, 0, ~0x7UL);
             break;
         case 0x25:
             /* PRI_LD */
 #ifndef CONFIG_USER_ONLY
             if ((insn >> 12) & 1) {
-                gen_load_mem(ctx, &gen_qemu_pri_ldl, ra, rb, disp12, 0, 1);
+                gen_load_mem(ctx, &gen_qemu_pri_ldl, ra, rb, disp12, 0, ~0x7UL);
             } else {
-                gen_load_mem(ctx, &gen_qemu_pri_ldw, ra, rb, disp12, 0, 1);
+                gen_load_mem(ctx, &gen_qemu_pri_ldw, ra, rb, disp12, 0, ~0x3UL);
             }
 #endif
             break;
@@ -5149,15 +5151,15 @@ DisasJumpType translate_one(DisasContextBase *dcbase, uint32_t insn,
             break;
         case 0x2c:
             /* STL_U */
-            gen_store_mem(ctx, &tcg_gen_qemu_st64, ra, rb, disp16, 0, 1);
+            gen_store_mem(ctx, &tcg_gen_qemu_st64, ra, rb, disp16, 0, ~0x7UL);
             break;
         case 0x2d:
             /* PRI_ST */
 #ifndef CONFIG_USER_ONLY
             if ((insn >> 12) & 1) {
-                gen_store_mem(ctx, &gen_qemu_pri_stl, ra, rb, disp12, 0, 1);
+                gen_store_mem(ctx, &gen_qemu_pri_stl, ra, rb, disp12, 0, ~0x7UL);
             } else {
-                gen_store_mem(ctx, &gen_qemu_pri_stw, ra, rb, disp12, 0, 1);
+                gen_store_mem(ctx, &gen_qemu_pri_stw, ra, rb, disp12, 0, ~0x3UL);
             }
 #endif
             break;
