@@ -28,6 +28,7 @@
 #include "hw/qdev-properties.h"
 #include "sysemu/arch_init.h"
 #include "qapi/qapi-commands-machine-target.h"
+#include "hw/sw64/pm.h"
 
 static void sw64_cpu_set_pc(CPUState *cs, vaddr value)
 {
@@ -114,9 +115,29 @@ static void sw64_machine_cpu_reset(void *opaque)
 
 static void sw64_cpu_realizefn(DeviceState *dev, Error **errp)
 {
+    SW64CPU *cpu = SW64_CPU(dev);
     CPUState *cs = CPU(dev);
     SW64CPUClass *scc = SW64_CPU_GET_CLASS(dev);
     Error *local_err = NULL;
+
+    MachineState *ms = MACHINE(qdev_get_machine());
+    unsigned int max_cpus = ms->smp.max_cpus;
+
+    if (cpu->core_id > 0) {
+        cpu_hot_id = cpu->core_id;
+        if (!cpu_hot_id || cpu_hot_id > max_cpus - 1) {
+            error_setg(&local_err, "error:"
+                "Cpu num must be less than max cpus and can not be 0!");
+            error_propagate(errp, local_err);
+            return ;
+        }
+        if (get_state_cpumask(cpu_hot_id)) {
+            error_setg(&local_err, "error: Unable to add already online cpu!");
+            error_propagate(errp, local_err);
+            return ;
+        }
+    }
+
 
     cpu_exec_realizefn(cs, &local_err);
     if (local_err != NULL) {
@@ -130,6 +151,17 @@ static void sw64_cpu_realizefn(DeviceState *dev, Error **errp)
     qemu_init_vcpu(cs);
 
     scc->parent_realize(dev, errp);
+}
+
+static void sw64_cpu_unrealizefn(DeviceState *dev)
+{
+    CPUState *cs = CPU(dev);
+    SW64CPUClass *scc = SW64_CPU_GET_CLASS(dev);
+#ifndef CONFIG_USER_ONLY
+    cpu_remove_sync(CPU(dev));
+    qemu_unregister_reset(sw64_machine_cpu_reset, cs);
+#endif
+    scc->parent_unrealize(dev);
 }
 
 static char *sw64_cpu_class_get_model_name(SW64CPUClass *cc)
@@ -305,10 +337,15 @@ static void sw64_cpu_reset(DeviceState *dev)
 static Property sw64_cpu_properties[] = {
 #ifdef CONFIG_USER_ONLY
     /* apic_id = 0 by default for *-user, see commit 9886e834 */
-    DEFINE_PROP_UINT32("cid", SW64CPU, cid, 0),
+    DEFINE_PROP_UINT32("thread-id", SW64CPU, thread_id, 0),
+    DEFINE_PROP_UINT32("core-id", SW64CPU, core_id, 0),
+    DEFINE_PROP_UINT32("socket-id", SW64CPU, socket_id, 0),
 #else
-    DEFINE_PROP_UINT32("cid", SW64CPU, cid, 0xFFFFFFFF),
+    DEFINE_PROP_UINT32("thread-id", SW64CPU, thread_id, 0),
+    DEFINE_PROP_UINT32("core-id", SW64CPU, core_id, 0xFFFFFFFF),
+    DEFINE_PROP_UINT32("socket-id", SW64CPU, socket_id, 0),
 #endif
+    DEFINE_PROP_UINT32("node-id", SW64CPU, node_id, -1),
     DEFINE_PROP_END_OF_LIST()
 };
 
@@ -345,6 +382,11 @@ static void sw64_cpu_class_init(ObjectClass *oc, void *data)
                                    &scc->parent_realize);
     device_class_set_parent_reset(dc, sw64_cpu_reset, &scc->parent_reset);
     device_class_set_props(dc, sw64_cpu_properties);
+
+    scc->parent_unrealize = dc->unrealize;
+    dc->unrealize = sw64_cpu_unrealizefn;
+
+    dc->user_creatable = true;
 
     cc->class_by_name = sw64_cpu_class_by_name;
 #ifndef CONFIG_USER_ONLY

@@ -138,7 +138,10 @@ struct ArchCPU {
     uint64_t k_vcb[98];
     QEMUTimer *alarm_timer;
     target_ulong irq;
-    uint32_t cid;
+    uint32_t node_id;
+    uint32_t thread_id;
+    uint32_t core_id;
+    uint32_t socket_id;
 };
 
 /**
@@ -152,6 +155,7 @@ struct SW64CPUClass {
     CPUClass parent_class;
 
     DeviceRealize parent_realize;
+    DeviceUnrealize parent_unrealize;
     DeviceReset parent_reset;
 };
 

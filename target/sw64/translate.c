@@ -4847,7 +4847,8 @@ static void sw64_tr_disas_log(const DisasContextBase* dcbase,
                               CPUState* cpu, FILE *logfile)
 {
     SW64CPU* sc = SW64_CPU(cpu);
-    fprintf(logfile, "IN(%d): %s\n", sc->cid,
+
+    qemu_log("IN(%d): %s\n", sc->core_id,
              lookup_symbol(dcbase->pc_first));
     target_disas(logfile, cpu, dcbase->pc_first & (~0x3UL), dcbase->tb->size);
 }

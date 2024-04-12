@@ -62,7 +62,7 @@ static void core3_init(MachineState *machine)
             sw64_cpu = SW64_CPU(cpu);
             sw64_cpu->env.pc = hmcode_entry;
             sw64_cpu->env.hm_entry = hmcode_entry;
-            sw64_cpu->env.csr[CID] = sw64_cpu->cid;
+            sw64_cpu->env.csr[CID] = sw64_cpu->core_id;
             qemu_register_reset(sw64_cpu_reset, sw64_cpu);
         }
     }

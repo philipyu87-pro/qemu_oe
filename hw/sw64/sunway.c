@@ -237,7 +237,10 @@ const CPUArchIdList *sw64_possible_cpu_arch_ids(MachineState *ms)
         ms->possible_cpus->cpus[i].arch_id = i;
         ms->possible_cpus->cpus[i].props.has_thread_id = true;
         ms->possible_cpus->cpus[i].props.has_core_id = true;
+        ms->possible_cpus->cpus[i].props.has_socket_id = true;
         ms->possible_cpus->cpus[i].props.core_id = i;
+        ms->possible_cpus->cpus[i].props.thread_id = 0;
+        ms->possible_cpus->cpus[i].props.socket_id = 0;
     }
 
     return ms->possible_cpus;
@@ -575,7 +578,7 @@ void sw64_new_cpu(const char *name, int64_t arch_id, Error **errp)
     Error *local_err = NULL;
 
     cpu = object_new(name);
-    object_property_set_uint(cpu, "cid", arch_id, &local_err);
+    object_property_set_uint(cpu, "core-id", arch_id, &local_err);
     object_property_set_bool(cpu, "realized", true, &local_err);
 
     object_unref(cpu);
