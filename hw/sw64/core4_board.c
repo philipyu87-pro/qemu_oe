@@ -67,7 +67,7 @@ static uint64_t spbu_read(void *opaque, hwaddr addr, unsigned size)
         break;
     case 0x0780:
         /* CORE_ONLINE */
-        ret = convert_bit(smp_cpus);
+        ret = convert_bit(max_cpus);
         break;
     case 0x3780:
 	/* MC_ONLINE */
@@ -393,6 +393,8 @@ void core4_board_init(MachineState *ms)
     /* Create device tree */
     core4_create_fdt(core4ms);
 
+    core4ms->acpi_dev = create_sw64_pm(core4ms);
+
     core4_cpus_init(ms);
 
     if (kvm_enabled()) {
@@ -444,7 +446,6 @@ void core4_board_init(MachineState *ms)
 
     sw64_create_pcie(bs, b, phb);
 
-    core4ms->acpi_dev = create_sw64_pm(core4ms);
     core4ms->fw_cfg = sw64_create_fw_cfg(SW_FW_CFG_P_BASE);
     rom_set_fw(core4ms->fw_cfg);
 

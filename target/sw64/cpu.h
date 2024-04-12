@@ -142,7 +142,10 @@ struct SW64CPU {
     uint64_t k_vcb[96];
     QEMUTimer *alarm_timer;
     target_ulong irq;
-    uint32_t cid;
+    uint32_t node_id;
+    uint32_t thread_id;
+    uint32_t core_id;
+    uint32_t socket_id;
 };
 
 enum {

@@ -17,6 +17,7 @@
 #include "qemu/error-report.h"
 #include "hw/sw64/pm.h"
 #include "exec/address-spaces.h"
+#include "hw/acpi/cpu.h"
 
 static void sw64_pm_device_plug_cb(HotplugHandler *hotplug_dev,
                                     DeviceState *dev, Error **errp)
@@ -31,6 +32,10 @@ static void sw64_pm_device_plug_cb(HotplugHandler *hotplug_dev,
         s->slot = dimm->slot;
 
 	acpi_memory_plug_cb(hotplug_dev, &s->acpi_memory_hotplug, dev, errp);
+    } else if (object_dynamic_cast(OBJECT(dev), TYPE_CPU)) {
+        s->status = SUNWAY_CPUHOTPLUG_ADD;
+        s->cpuid =  cpu_hot_id;
+        acpi_cpu_plug_cb(hotplug_dev, &s->cpuhp_state, dev, errp);
     } else {
         error_setg(errp, "virt: device plug request for unsupported device"
                    " type: %s", object_get_typename(OBJECT(dev)));
@@ -50,6 +55,10 @@ static void sw64_pm_unplug_request_cb(HotplugHandler *hotplug_dev,
         s->status = SUNWAY_MEMHOTPLUG_REMOVE;
 
 	acpi_memory_unplug_request_cb(hotplug_dev, &s->acpi_memory_hotplug, dev, errp);
+    } else if (object_dynamic_cast(OBJECT(dev), TYPE_CPU)) {
+        s->status = SUNWAY_CPUHOTPLUG_REMOVE;
+        s->cpuid =  cpu_hot_id;
+        acpi_cpu_unplug_request_cb(hotplug_dev, &s->cpuhp_state, dev, errp);
     } else {
         error_setg(errp, "acpi: device unplug for unsupported device"
                    " type: %s", object_get_typename(OBJECT(dev)));
@@ -63,6 +72,8 @@ static void sw64_pm_unplug_cb(HotplugHandler *hotplug_dev,
 
     if ((object_dynamic_cast(OBJECT(dev), TYPE_PC_DIMM))) {
         acpi_memory_unplug_cb(&s->acpi_memory_hotplug, dev, errp);
+    } else if (object_dynamic_cast(OBJECT(dev), TYPE_CPU)) {
+        acpi_cpu_unplug_cb(&s->cpuhp_state, dev, errp);
     } else {
         error_setg(errp, "acpi: device unplug request for unsupported device"
                    " type: %s", object_get_typename(OBJECT(dev)));
@@ -73,7 +84,7 @@ static void sw64_pm_send_event(AcpiDeviceIf *adev, AcpiEventStatusBits ev)
 {
     SW64PMState *s = SW64_PM(adev);
 
-    if (!(ev & ACPI_MEMORY_HOTPLUG_STATUS)) {
+    if (!(ev & ACPI_MEMORY_HOTPLUG_STATUS) && !(ev & ACPI_CPU_HOTPLUG_STATUS)) {
         /* Unknown event. Return without generating interrupt. */
         warn_report("GED: Uns:upported event %d. No irq injected", ev);
         return;
@@ -101,6 +112,9 @@ static uint64_t pm_read(void *opaque, hwaddr addr, unsigned size)
     case OFFSET_SLOT:
 	ret = s->slot;
 	break;
+    case OFFSET_CPUID:
+        ret = s->cpuid;
+        break;
     default:
         break;
     }
@@ -113,6 +127,7 @@ static void pm_write(void *opaque, hwaddr addr, uint64_t val,
 {
     SW64PMState *s = (SW64PMState *)opaque;
     MemStatus *mdev;
+    AcpiCpuStatus *cdev;
     DeviceState *dev = NULL;
     HotplugHandler *hotplug_ctrl = NULL;
     Error *local_err = NULL;
@@ -126,8 +141,20 @@ static void pm_write(void *opaque, hwaddr addr, uint64_t val,
          /* call pc-dimm unplug cb */
          hotplug_handler_unplug(hotplug_ctrl, dev, &local_err);
 	 break;
+    case OFFSET_CPUID:
+         s->cpuhp_state.selector = val;
+         int i;
+         for (i = 0; i < s->cpuhp_state.dev_count; i++) {
+            if (s->cpuhp_state.selector == s->cpuhp_state.devs[i].arch_id) {
+                cdev = &s->cpuhp_state.devs[i];
+             }
+         }
+         dev = DEVICE(cdev->cpu);
+         hotplug_ctrl = qdev_get_hotplug_handler(dev);
+         hotplug_handler_unplug(hotplug_ctrl, dev, &local_err);
+         break;
     default:
-        break;
+         break;
     }
 }
 
@@ -144,6 +171,41 @@ const MemoryRegionOps sw64_pm_hotplug_ops = {
         .max_access_size = 8,
     },
 };
+
+
+void sw64_cpu_hotplug_hw_init(CPUHotplugState *state, hwaddr base_addr)
+{
+    MachineState *machine = MACHINE(qdev_get_machine());
+    MachineClass *mc = MACHINE_GET_CLASS(machine);
+    const CPUArchIdList *id_list;
+    int i;
+
+    assert(mc->possible_cpu_arch_ids);
+    id_list = mc->possible_cpu_arch_ids(machine);
+    state->dev_count = id_list->len;
+    state->devs = g_new0(typeof(*state->devs), state->dev_count);
+    for (i = 0; i < id_list->len; i++) {
+        state->devs[i].cpu =  CPU(id_list->cpus[i].cpu);
+        state->devs[i].arch_id = id_list->cpus[i].arch_id;
+    }
+}
+
+void sw64_acpi_switch_to_modern_cphp(CPUHotplugState *cpuhp_state,
+                                uint16_t io_port)
+{
+    sw64_cpu_hotplug_hw_init(cpuhp_state, io_port);
+}
+
+static void sw64_set_cpu_hotplug_legacy(Object *obj, bool value)
+{
+    DeviceState *dev = DEVICE(obj);
+    SW64PMState *s = SW64_PM(dev);
+    assert(!value);
+    if (s->cpu_hotplug_legacy && value == false) {
+        sw64_acpi_switch_to_modern_cphp(&s->cpuhp_state, 0);
+    }
+    s->cpu_hotplug_legacy = value;
+}
 
 static void sw64_pm_initfn(Object *obj)
 {
@@ -163,12 +225,13 @@ static void sw64_pm_initfn(Object *obj)
         MemHotplugState *state = &s->acpi_memory_hotplug;
 
         state->dev_count = machine->ram_slots;
-        if (!state->dev_count) {
-            return;
-	}
-
-        state->devs = g_malloc0(sizeof(*state->devs) * state->dev_count);
+        if (state->dev_count) {
+            state->devs = g_malloc0(sizeof(*state->devs) * state->dev_count);
+        }
     }
+
+    s->cpu_hotplug_legacy = true;
+    sw64_set_cpu_hotplug_legacy(obj, false);
 }
 
 static Property sw64_pm_properties[] = {

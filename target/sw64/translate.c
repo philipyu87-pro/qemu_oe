@@ -5330,7 +5330,7 @@ static void sw64_tr_tb_stop(DisasContextBase* dcbase, CPUState* cpu) {
 
 static void sw64_tr_disas_log(const DisasContextBase* dcbase, CPUState* cpu) {
     SW64CPU* sc = SW64_CPU(cpu);
-    qemu_log("IN(%d): %s\n", sc->cid,
+    qemu_log("IN(%d): %s\n", sc->core_id,
              lookup_symbol(dcbase->pc_first));
     log_target_disas(cpu, dcbase->pc_first & (~0x3UL), dcbase->tb->size);
 }

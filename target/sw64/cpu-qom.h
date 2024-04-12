@@ -34,6 +34,7 @@ typedef struct SW64CPUClass {
     CPUClass parent_class;
     /* public */
     DeviceRealize parent_realize;
+    DeviceUnrealize parent_unrealize;
     DeviceReset parent_reset;
 } SW64CPUClass;
 #endif
