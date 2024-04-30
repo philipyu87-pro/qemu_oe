@@ -490,6 +490,9 @@ void core4_board_init(MachineState *ms)
                                          memmap[VIRT_FW_CFG].size);
     rom_set_fw(core4ms->fw_cfg);
 
+    core4ms->bus = phb->bus;
+    sw64_acpi_setup((SW64MachineState *)core4ms);
+
     core4_virt_build_smbios(core4ms);
 }
 

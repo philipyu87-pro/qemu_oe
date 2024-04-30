@@ -13,6 +13,9 @@
 #define CORE4_BOARD(obj) \
     OBJECT_CHECK(BoardState, (obj), TYPE_CORE4_BOARD)
 
+#define SW_ACPI_BUILD_APPNAME6 "SUNWAY"
+#define SW_ACPI_BUILD_APPNAME8 "SUNWAY  "
+
 extern unsigned long dtb_start_c4;
 
 struct SW64MachineClass {

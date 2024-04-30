@@ -346,12 +346,21 @@ static void core4_machine_class_init(ObjectClass *oc, void *data)
     hc->unplug = core4_machine_device_unplug_cb;
 }
 
+static void core4_machine_initfn(Object *obj)
+{
+    CORE4MachineState *c4ms = CORE4_MACHINE(obj);
+
+    c4ms->oem_id = g_strndup(SW_ACPI_BUILD_APPNAME6, 6);
+    c4ms->oem_table_id = g_strndup(SW_ACPI_BUILD_APPNAME8, 8);
+}
+
 static const TypeInfo core4_machine_info = {
     .name = TYPE_CORE4_MACHINE,
     .parent = TYPE_MACHINE,
     .instance_size = sizeof(CORE4MachineState),
     .class_size = sizeof(CORE4MachineClass),
     .class_init = core4_machine_class_init,
+    .instance_init = core4_machine_initfn,
     .interfaces = (InterfaceInfo[]) {
          { TYPE_HOTPLUG_HANDLER },
          { }

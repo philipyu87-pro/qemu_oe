@@ -90,8 +90,8 @@ static void core3_machine_initfn(Object *obj)
 {
     CORE3MachineState *swms = CORE3_MACHINE(obj);
 
-    swms->oem_id = g_strndup("SUNWAY", 6);
-    swms->oem_table_id = g_strndup("SUNWAY. ", 8);
+    swms->oem_id = g_strndup(SW_ACPI_BUILD_APPNAME6, 6);
+    swms->oem_table_id = g_strndup(SW_ACPI_BUILD_APPNAME8, 8);
 }
 
 static void core3_machine_class_init(ObjectClass *oc, void *data)
