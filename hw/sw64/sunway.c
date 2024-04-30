@@ -484,7 +484,7 @@ uint64_t convert_bit(int n)
     return ret;
 }
 
-FWCfgState *sw64_create_fw_cfg(hwaddr addr)
+FWCfgState *sw64_create_fw_cfg(hwaddr addr, hwaddr size)
 {
     MachineState *ms = MACHINE(qdev_get_machine());
     uint16_t smp_cpus = ms->smp.cpus;
@@ -503,7 +503,7 @@ FWCfgState *sw64_create_fw_cfg(hwaddr addr)
                                 "compatible", "qemu,fw-cfg-mmio");
         qemu_fdt_setprop(ms->fdt, nodename, "dma-coherent", NULL, 0);
         qemu_fdt_setprop_sized_cells(ms->fdt, nodename,
-                                     "reg", 2, addr, 2, 0x18);
+                                     "reg", 2, addr, 2, size);
         g_free(nodename);
     }
 

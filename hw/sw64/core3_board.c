@@ -33,13 +33,24 @@
 #define CORE3_THREADS_MASK		0xfff
 
 #define MAX_IDE_BUS 2
-#define SW_FW_CFG_P_BASE (0x804920000000ULL)
 
-static const MemMapEntry base_memmap[] = {
-    [VIRT_PCIE_PIO] =           { 0x880100000000, 0x100000000 },
-    [VIRT_PCIE_MMIO] =          {     0xe0000000,  0x20000000 },
-    [VIRT_PCIE_CFG] =           { 0x880600000000,  0x10000000 },
-    [VIRT_HIGH_PCIE_MMIO] =     { 0x888000000000, 0x8000000000 },
+static const MemMapEntry memmap[] = {
+    [VIRT_PCIE_MMIO] =          {     0xe0000000,     0x20000000 },
+    [VIRT_MSI] =                { 0x8000fee00000,       0x100000 },
+    [VIRT_INTPU] =              { 0x802a00000000,       0x100000 },
+    [VIRT_MCU] =                { 0x803000000000,      0x1000000 },
+    [VIRT_RTC] =                { 0x804910000000,            0x8 },
+    [VIRT_FW_CFG] =             { 0x804920000000,           0x18 },
+    [VIRT_PCIE_IO_BASE] =       { 0x880000000000, 0x890000000000 },
+    [VIRT_PCIE_PIO] =           { 0x880100000000,    0x100000000 },
+    [VIRT_UART] =               { 0x8801000003f8,           0x10 },
+    [VIRT_PCIE_CFG] =           { 0x880600000000,    0x100000000 },
+    [VIRT_HIGH_PCIE_MMIO] =     { 0x888000000000,   0x8000000000 },
+};
+
+static const int irqmap[] = {
+    [VIRT_UART] = 12,
+    [VIRT_SUNWAY_GED] = 13,
 };
 
 static void core3_virt_build_smbios(CORE3MachineState *core3ms)
@@ -244,11 +255,13 @@ static void core3_create_fdt(CORE3MachineState *c3ms)
                               "#size-cells", 0x2);
         qemu_fdt_setprop_string(ms->fdt, "/soc/serial0@8801",
                                 "compatible", "ns16550a");
-        qemu_fdt_setprop_sized_cells(ms->fdt, "/soc/serial0@8801",
-                                     "reg", 2, 0x8801000003f8, 2, 0x10);
+        qemu_fdt_setprop_sized_cells(ms->fdt, "/soc/serial0@8801", "reg",
+                                     2, c3ms->memmap[VIRT_UART].base,
+                                     2, c3ms->memmap[VIRT_UART].size);
         qemu_fdt_setprop_cell(ms->fdt, "/soc/serial0@8801",
                               "interrupt-parent", intc_phandle);
-        qemu_fdt_setprop_cell(ms->fdt, "/soc/serial0@8801", "interrupts", 12);
+        qemu_fdt_setprop_cell(ms->fdt, "/soc/serial0@8801",
+                              "interrupts", c3ms->irqmap[VIRT_UART]);
         qemu_fdt_setprop_cell(ms->fdt, "/soc/serial0@8801", "reg-shift", 0x0);
         qemu_fdt_setprop_cell(ms->fdt, "/soc/serial0@8801",
                               "reg-io-width", 0x1);
@@ -277,9 +290,10 @@ void core3_board_init(MachineState *ms)
     DeviceState *dev = qdev_new(TYPE_CORE3_BOARD);
     BoardState *bs = CORE3_BOARD(dev);
     PCIHostState *phb = PCI_HOST_BRIDGE(dev);
-    uint64_t MB = 1024 * 1024;
-    uint64_t GB = 1024 * MB;
     PCIBus *b;
+
+    core3ms->memmap = memmap;
+    core3ms->irqmap = irqmap;
 
     /* Create device tree */
     core3_create_fdt(core3ms);
@@ -295,39 +309,51 @@ void core3_board_init(MachineState *ms)
 
     memory_region_add_subregion(get_system_memory(), 0, ms->ram);
 
-    memory_region_init_io(&bs->io_mcu, NULL, &mcu_ops, bs, "io_mcu", 16 * MB);
-    memory_region_add_subregion(get_system_memory(), 0x803000000000ULL, &bs->io_mcu);
+    memory_region_init_io(&bs->io_mcu, NULL, &mcu_ops, bs, "io_mcu",
+                          memmap[VIRT_MCU].size);
+    memory_region_add_subregion(get_system_memory(), memmap[VIRT_MCU].base,
+                                &bs->io_mcu);
 
-    memory_region_init_io(&bs->io_intpu, NULL, &intpu_ops, bs, "io_intpu", 1 * MB);
-    memory_region_add_subregion(get_system_memory(), 0x802a00000000ULL,
+    memory_region_init_io(&bs->io_intpu, NULL, &intpu_ops, bs, "io_intpu",
+                          memmap[VIRT_INTPU].size);
+    memory_region_add_subregion(get_system_memory(), memmap[VIRT_INTPU].base,
                                 &bs->io_intpu);
 
-    memory_region_init_io(&bs->msi_ep, NULL, &msi_ops, bs, "msi_ep", 1 * MB);
-    memory_region_add_subregion(get_system_memory(), 0x8000fee00000ULL, &bs->msi_ep);
+    memory_region_init_io(&bs->msi_ep, NULL, &msi_ops, bs, "msi_ep",
+                          memmap[VIRT_MSI].size);
+    memory_region_add_subregion(get_system_memory(), memmap[VIRT_MSI].base,
+                                &bs->msi_ep);
 
-    memory_region_init(&bs->mem_ep, OBJECT(bs), "pci0-mem", 0x890000000000ULL);
-    memory_region_add_subregion(get_system_memory(), 0x880000000000ULL, &bs->mem_ep);
+    memory_region_init(&bs->mem_ep, OBJECT(bs), "pci0-mem",
+                       memmap[VIRT_PCIE_IO_BASE].size);
+    memory_region_add_subregion(get_system_memory(),
+                                memmap[VIRT_PCIE_IO_BASE].base, &bs->mem_ep);
 
-    memory_region_init_alias(&bs->mem_ep64, NULL, "mem_ep64", &bs->mem_ep, 0x888000000000ULL, 1ULL << 39);
-    memory_region_add_subregion(get_system_memory(), 0x888000000000ULL, &bs->mem_ep64);
+    memory_region_init_alias(&bs->mem_ep64, NULL, "mem_ep64", &bs->mem_ep,
+                             memmap[VIRT_HIGH_PCIE_MMIO].base,
+                             memmap[VIRT_HIGH_PCIE_MMIO].size);
+    memory_region_add_subregion(get_system_memory(),
+                                memmap[VIRT_HIGH_PCIE_MMIO].base, &bs->mem_ep64);
 
     memory_region_init_io(&bs->io_ep, OBJECT(bs), &sw64_pci_ignore_ops, NULL,
-                          "pci0-io-ep", 4 * GB);
-    memory_region_add_subregion(get_system_memory(), 0x880100000000ULL, &bs->io_ep);
+                          "pci0-io-ep", memmap[VIRT_PCIE_PIO].size);
+    memory_region_add_subregion(get_system_memory(), memmap[VIRT_PCIE_PIO].base,
+                                &bs->io_ep);
 
-    b = pci_register_root_bus(dev, "pcie.0", sw64_board_set_irq, sw64_board_map_irq, bs,
-                         &bs->mem_ep, &bs->io_ep, 0, 537, TYPE_PCIE_BUS);
+    b = pci_register_root_bus(dev, "pcie.0", sw64_board_set_irq,
+                              sw64_board_map_irq, bs,
+                              &bs->mem_ep, &bs->io_ep, 0, 537, TYPE_PCIE_BUS);
     phb->bus = b;
     sysbus_realize_and_unref(SYS_BUS_DEVICE(dev), &error_fatal);
     pci_bus_set_route_irq_fn(b, sw64_route_intx_pin_to_irq);
     memory_region_init_io(&bs->conf_piu0, OBJECT(bs), &sw64_pci_config_ops, b,
-                          "pci0-ep-conf-io", 4 * GB);
-    memory_region_add_subregion(get_system_memory(), 0x880600000000ULL,
+                          "pci0-ep-conf-io", memmap[VIRT_PCIE_CFG].size);
+    memory_region_add_subregion(get_system_memory(), memmap[VIRT_PCIE_CFG].base,
                                 &bs->conf_piu0);
     sw64_init_rtc_base_info();
     memory_region_init_io(&bs->io_rtc, OBJECT(bs), &rtc_ops, b,
-                          "sw64-rtc", 0x08ULL);
-    memory_region_add_subregion(get_system_memory(), 0x804910000000ULL,
+                          "sw64-rtc", memmap[VIRT_RTC].size);
+    memory_region_add_subregion(get_system_memory(), memmap[VIRT_RTC].base,
                                 &bs->io_rtc);
     object_property_add_tm(OBJECT(core3ms), "rtc-time", rtc_get_time);
 #ifdef CONFIG_SW64_VT_IOMMU
@@ -336,11 +362,11 @@ void core3_board_init(MachineState *ms)
 
     sw64_create_pcie(bs, b, phb);
 
-    core3ms->fw_cfg = sw64_create_fw_cfg(SW_FW_CFG_P_BASE);
+    core3ms->fw_cfg = sw64_create_fw_cfg(memmap[VIRT_FW_CFG].base,
+                                         memmap[VIRT_FW_CFG].size);
     rom_set_fw(core3ms->fw_cfg);
 
     core3ms->bus = phb->bus;
-    core3ms->memmap = base_memmap;
     sw64_acpi_setup((SW64MachineState*)core3ms);
 
     core3_virt_build_smbios(core3ms);

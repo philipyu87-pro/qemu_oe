@@ -92,10 +92,20 @@ typedef struct TimerState {
 } TimerState;
 
 enum {
-    VIRT_PCIE_PIO,
+    VIRT_BOOT_FLAG,
     VIRT_PCIE_MMIO,
+    VIRT_MSI,
+    VIRT_SPBU,
+    VIRT_SUNWAY_GED,
+    VIRT_INTPU,
+    VIRT_RTC,
+    VIRT_FW_CFG,
+    VIRT_PCIE_IO_BASE,
+    VIRT_PCIE_PIO,
+    VIRT_UART,
     VIRT_PCIE_CFG,
     VIRT_HIGH_PCIE_MMIO,
+    VIRT_MCU,
 };
 
 typedef struct boot_params {
