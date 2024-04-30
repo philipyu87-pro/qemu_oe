@@ -338,6 +338,8 @@ static void core4_machine_class_init(ObjectClass *oc, void *data)
     mc->possible_cpu_arch_ids = sw64_possible_cpu_arch_ids;
     mc->default_cpu_type = SW64_CPU_TYPE_NAME("core4");
     mc->default_ram_id = "ram";
+    mc->cpu_index_to_instance_props = sw64_cpu_index_to_props;
+    mc->get_default_cpu_node_id = sw64_get_default_cpu_node_id;
     mc->get_hotplug_handler = sw64_get_hotplug_handler;
     mc->has_hotpluggable_cpus = true;
     hc->pre_plug = core4_machine_device_pre_plug_cb;
