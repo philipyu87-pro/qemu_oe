@@ -357,6 +357,58 @@ static void acpi_dsdt_add_pci(Aml *scope, uint32_t irq, SW64MachineState *vms)
     crs_range_set_free(&crs_range_set);
 }
 
+static void
+build_srat(GArray *table_data, BIOSLinker *linker, SW64MachineState *vms)
+{
+    int i;
+    uint64_t mem_base;
+    MachineClass *mc = MACHINE_GET_CLASS(vms);
+    MachineState *ms = MACHINE(vms);
+    const CPUArchIdList *cpu_list = mc->possible_cpu_arch_ids(ms);
+    AcpiTable table = { .sig = "SRAT", .rev = 3, .oem_id = vms->oem_id,
+                        .oem_table_id = vms->oem_table_id };
+
+    acpi_table_begin(&table, table_data);
+    build_append_int_noprefix(table_data, 1, 4);          /* Reserved */
+    build_append_int_noprefix(table_data, 0, 8);          /* Reserved */
+
+    for (i = 0; i < cpu_list->len; ++i) {
+        uint32_t node_id = cpu_list->cpus[i].props.node_id;
+
+        /* CPU Affinity Structure */
+        build_append_int_noprefix(table_data, 2, 1);       /* Type  */
+        build_append_int_noprefix(table_data, 24, 1);      /* Length */
+        build_append_int_noprefix(table_data, 0, 2);       /* Reserved */
+        /* Proximity Domain */
+        build_append_int_noprefix(table_data, node_id, 4);
+        build_append_int_noprefix(table_data, i, 4);       /* APIC ID */
+        /* Flags */
+        build_append_int_noprefix(table_data, 1 /* Enabled */, 4);
+        build_append_int_noprefix(table_data, 0, 4);       /* Clock Domain */
+        build_append_int_noprefix(table_data, 0, 4);       /* Reserved */
+    }
+
+    /* Memory Affinity Structure */
+    mem_base = 0;
+    for (i = 0; i < ms->numa_state->num_nodes; ++i) {
+        if (ms->numa_state->nodes[i].node_mem > 0) {
+            build_srat_memory(table_data, mem_base,
+                              ms->numa_state->nodes[i].node_mem, i,
+                              MEM_AFFINITY_ENABLED);
+            mem_base += ms->numa_state->nodes[i].node_mem;
+        }
+    }
+
+    if (ms->device_memory) {
+        build_srat_memory(table_data, ms->device_memory->base,
+                          memory_region_size(&ms->device_memory->mr),
+                          ms->numa_state->num_nodes - 1,
+                          MEM_AFFINITY_HOTPLUGGABLE | MEM_AFFINITY_ENABLED);
+    }
+
+    acpi_table_end(linker, &table);
+}
+
 static void build_append_mcu_intc(GArray *table_data)
 {
     build_append_int_noprefix(table_data, 0x0, 1);     /* Type: MCU INTC */
@@ -508,6 +560,7 @@ void sw64_acpi_build(SW64MachineState *vms, AcpiBuildTables *tables)
     GArray *table_offsets;
     unsigned dsdt, xsdt;
     GArray *tables_blob = tables->table_data;
+    MachineState *ms = MACHINE(vms);
 
     table_offsets = g_array_new(false, true /* clear */,
                                         sizeof(uint32_t));
@@ -544,6 +597,18 @@ void sw64_acpi_build(SW64MachineState *vms, AcpiBuildTables *tables)
         };
         build_mcfg(tables_blob, tables->linker, &mcfg, vms->oem_id,
                    vms->oem_table_id);
+    }
+
+    /* NUMA support */
+    if (ms->numa_state->num_nodes > 0) {
+        acpi_add_table(table_offsets, tables_blob);
+        build_srat(tables_blob, tables->linker, vms);
+
+        if (ms->numa_state->have_numa_distance) {
+            acpi_add_table(table_offsets, tables_blob);
+            build_slit(tables_blob, tables->linker, ms, vms->oem_id,
+                       vms->oem_table_id);
+        }
     }
 
     /* XSDT is pointed to by RSDP */
