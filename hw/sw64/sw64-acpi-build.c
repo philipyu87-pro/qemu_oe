@@ -35,8 +35,119 @@
 #include "kvm_sw64.h"
 #include "migration/vmstate.h"
 #include "hw/acpi/ghes.h"
+
 #define SW64_PCIE_IRQMAP 16
+#define SW64_MCU_GSI_BASE 64
 #define ACPI_BUILD_TABLE_SIZE             0x20000
+
+static void acpi_dsdt_add_uart(Aml *scope, const MemMapEntry *uart_memmap,
+                               uint32_t uart_irq)
+{
+    Aml *method, *dev, *crs;
+    Aml *pkg;
+    Aml *pkg0, *pkg1, *pkg2, *pkg3;
+
+    dev = aml_device("COM0");
+    aml_append(dev, aml_name_decl("_HID", aml_string("PNP0501")));
+    aml_append(dev, aml_name_decl("_UID", aml_int(0)));
+
+    crs = aml_resource_template();
+    aml_append(crs,
+        aml_qword_memory(AML_POS_DECODE, AML_MIN_FIXED, AML_MAX_FIXED,
+                         AML_NON_CACHEABLE, AML_READ_WRITE,
+                         0, uart_memmap->base,
+                         uart_memmap->base + uart_memmap->size - 1,
+                         0, uart_memmap->size));
+    aml_append(crs, aml_interrupt(AML_CONSUMER, AML_LEVEL, AML_ACTIVE_HIGH,
+                                  AML_SHARED, &uart_irq, 1));
+    aml_append(dev, aml_name_decl("_CRS", crs));
+
+    pkg0 = aml_package(0x2);
+    aml_append(pkg0, aml_string("clock-frequency"));
+    aml_append(pkg0, aml_int(20000000));
+
+    pkg1 = aml_package(0x2);
+    aml_append(pkg1, aml_string("reg-io-width"));
+    aml_append(pkg1, aml_int(0x1));
+
+    pkg2 = aml_package(0x2);
+    aml_append(pkg2, aml_string("reg-shift"));
+    aml_append(pkg2, aml_int(0x0));
+
+    pkg3 = aml_package(0x3);
+    aml_append(pkg3, pkg0);
+    aml_append(pkg3, pkg1);
+    aml_append(pkg3, pkg2);
+
+    pkg = aml_package(0x2);
+    aml_append(pkg, aml_touuid("DAFFD814-6EBA-4D8C-8A91-BC9BBF4AA301"));
+    aml_append(pkg, pkg3);
+
+    aml_append(dev, aml_name_decl("_DSD", pkg));    /* Device-Specific Data */
+    aml_append(scope, dev);
+
+    method = aml_method("_STA", 0, AML_NOTSERIALIZED);
+    aml_append(method, aml_return(aml_int(0xF)));
+    aml_append(dev, method);
+}
+
+static void acpi_dsdt_add_sunway_ged(Aml *scope, const MemMapEntry *ged_memmap,
+                               uint32_t ged_irq)
+{
+    Aml *method, *dev, *crs;
+    Aml *pkg, *pkg0;
+
+    dev = aml_device("SMHP");
+    aml_append(dev, aml_name_decl("_HID", aml_string("SUNW_GED")));
+    aml_append(dev, aml_name_decl("_UID", aml_int(0)));
+
+    crs = aml_resource_template();
+    aml_append(crs,
+        aml_qword_memory(AML_POS_DECODE, AML_MIN_FIXED, AML_MAX_FIXED,
+                         AML_NON_CACHEABLE, AML_READ_WRITE,
+                         0, ged_memmap->base,
+                         ged_memmap->base + ged_memmap->size - 1,
+                         0, ged_memmap->size));
+    aml_append(crs, aml_interrupt(AML_CONSUMER, AML_LEVEL, AML_ACTIVE_HIGH,
+                                  AML_SHARED, &ged_irq, 1));
+    aml_append(dev, aml_name_decl("_CRS", crs));
+
+    pkg0 = aml_package(0x2);
+    aml_append(pkg0, aml_string("clock-frequency"));
+    aml_append(pkg0, aml_int(20000000));
+
+    pkg = aml_package(0x2);
+    aml_append(pkg, aml_touuid("DAFFD814-6EBA-4D8C-8A91-BC9BBF4AA301"));
+    aml_append(pkg, pkg0);
+
+    aml_append(dev, aml_name_decl("_DSD", pkg));
+    aml_append(scope, dev);
+
+    method = aml_method("_STA", 0, AML_NOTSERIALIZED);
+    aml_append(method, aml_return(aml_int(0xF)));
+    aml_append(dev, method);
+}
+
+
+static void acpi_dsdt_add_fw_cfg(Aml *scope, const MemMapEntry *fw_cfg_memmap)
+{
+    Aml *dev = aml_device("FWCF");
+    aml_append(dev, aml_name_decl("_HID", aml_string("QEMU0002")));
+    /* device present, functioning, decoding, not shown in UI */
+    aml_append(dev, aml_name_decl("_STA", aml_int(0xB)));
+    aml_append(dev, aml_name_decl("_CCA", aml_int(1)));
+
+    Aml *crs = aml_resource_template();
+    aml_append(crs,
+        aml_qword_memory(AML_POS_DECODE, AML_MIN_FIXED, AML_MAX_FIXED,
+                         AML_NON_CACHEABLE, AML_READ_WRITE,
+                         0, fw_cfg_memmap->base,
+                         fw_cfg_memmap->base + fw_cfg_memmap->size - 1,
+                         0, fw_cfg_memmap->size));
+    aml_append(dev, aml_name_decl("_CRS", crs));
+    aml_append(scope, dev);
+}
+
 static void acpi_dsdt_add_pci_osc(Aml *dev)
 {
     Aml *method, *UUID, *ifctx, *ifctx1, *elsectx;
@@ -97,6 +208,8 @@ static void acpi_dsdt_add_pci(Aml *scope, uint32_t irq, SW64MachineState *vms)
     Aml *dev, *rbuf, *method, *crs;
     CrsRangeSet crs_range_set;
     int i;
+    Aml *pkg0, *pkg1, *pkg;
+
     struct GPEXConfig cfg = {
         .mmio32 = vms->memmap[VIRT_PCIE_MMIO],
 	.mmio64 = vms->memmap[VIRT_HIGH_PCIE_MMIO],
@@ -105,21 +218,74 @@ static void acpi_dsdt_add_pci(Aml *scope, uint32_t irq, SW64MachineState *vms)
         .irq    = irq,
         .bus    = vms->bus,
     };
-//PCI0
+
+    /* PCI0 */
     dev = aml_device("PCI0");
     aml_append(dev, aml_name_decl("_HID", aml_eisaid("PNP0A08")));
     aml_append(dev, aml_name_decl("_CID", aml_eisaid("PNP0A03")));
     aml_append(dev, aml_name_decl("_SEG", aml_int(0)));
     aml_append(dev, aml_name_decl("_BBN", aml_int(0)));
-    aml_append(dev, aml_name_decl("MEMH", aml_int(0x8800)));
-    aml_append(dev, aml_name_decl("NODE", aml_int(0)));
-    aml_append(dev, aml_name_decl("INDX", aml_int(0)));
-    aml_append(dev, aml_name_decl("RCCB", aml_int(0x880500000000)));
-    aml_append(dev, aml_name_decl("RCIO", aml_int(0x880000000000)));
-    aml_append(dev, aml_name_decl("EPIO", aml_int(0x880100000000)));
+    method = aml_method("_PXM", 0, AML_SERIALIZED);
+    aml_append(method, aml_return(aml_int(0x0)));
+    aml_append(dev, method);
+
     method = aml_method("_STA", 0, AML_NOTSERIALIZED);
     aml_append(method, aml_return(aml_int(0xF)));
     aml_append(dev, method);
+
+    pkg1 = aml_package(0x9);
+
+    pkg0 = aml_package(0x2);
+    aml_append(pkg0, aml_string("sw64,rc_config_base"));
+    aml_append(pkg0, aml_int(0x0));
+    aml_append(pkg1, pkg0);
+
+    pkg0 = aml_package(0x2);
+    aml_append(pkg0, aml_string("sw64,ep_config_base"));
+    aml_append(pkg0, aml_int(vms->memmap[VIRT_PCIE_CFG].base));
+    aml_append(pkg1, pkg0);
+
+    pkg0 = aml_package(0x2);
+    aml_append(pkg0, aml_string("sw64,ep_mem_32_base"));
+    aml_append(pkg0, aml_int(vms->memmap[VIRT_PCIE_IO_BASE].base
+                             | vms->memmap[VIRT_PCIE_MMIO].base));
+    aml_append(pkg1, pkg0);
+
+    pkg0 = aml_package(0x2);
+    aml_append(pkg0, aml_string("sw64,ep_mem_64_base"));
+    aml_append(pkg0, aml_int(vms->memmap[VIRT_HIGH_PCIE_MMIO].base));
+    aml_append(pkg1, pkg0);
+
+    pkg0 = aml_package(0x2);
+    aml_append(pkg0, aml_string("sw64,ep_io_base"));
+    aml_append(pkg0, aml_int(vms->memmap[VIRT_PCIE_PIO].base));
+    aml_append(pkg1, pkg0);
+
+    pkg0 = aml_package(0x2);
+    aml_append(pkg0, aml_string("sw64,piu_ior0_base"));
+    aml_append(pkg0, aml_int(0x0));
+    aml_append(pkg1, pkg0);
+
+    pkg0 = aml_package(0x2);
+    aml_append(pkg0, aml_string("sw64,piu_ior1_base"));
+    aml_append(pkg0, aml_int(0x0));
+    aml_append(pkg1, pkg0);
+
+    pkg0 = aml_package(0x2);
+    aml_append(pkg0, aml_string("sw64,rc_index"));
+    aml_append(pkg0, aml_int(0));
+    aml_append(pkg1, pkg0);
+
+    pkg0 = aml_package(0x2);
+    aml_append(pkg0, aml_string("sw64,pcie_io_base"));
+    aml_append(pkg0, aml_int(vms->memmap[VIRT_PCIE_IO_BASE].base));
+    aml_append(pkg1, pkg0);
+
+    pkg = aml_package(0x2);
+    aml_append(pkg, aml_touuid("DAFFD814-6EBA-4D8C-8A91-BC9BBF4AA301"));
+    aml_append(pkg, pkg1);
+    aml_append(dev, aml_name_decl("_DSD", pkg));
+
     rbuf = aml_resource_template();
     aml_append(dev, aml_name_decl("CRS0", rbuf));
     aml_append(rbuf,
@@ -172,7 +338,8 @@ static void acpi_dsdt_add_pci(Aml *scope, uint32_t irq, SW64MachineState *vms)
     aml_append(method, aml_return(rbuf));
     aml_append(dev, method);
     acpi_dsdt_add_pci_osc(dev);
-//RES0
+
+    /* RES0 */
     Aml *dev_res0 = aml_device("%s", "RES0");
     aml_append(dev_res0, aml_name_decl("_HID", aml_string("PNP0C02")));
     crs = aml_resource_template();
@@ -190,9 +357,92 @@ static void acpi_dsdt_add_pci(Aml *scope, uint32_t irq, SW64MachineState *vms)
     crs_range_set_free(&crs_range_set);
 }
 
+static void build_append_mcu_intc(GArray *table_data)
+{
+    build_append_int_noprefix(table_data, 0x0, 1);     /* Type: MCU INTC */
+    build_append_int_noprefix(table_data, 1, 1);       /* Status */
+    build_append_int_noprefix(table_data, 0, 2);       /* Reserved */
+    build_append_int_noprefix(table_data, 0xf0000001, 4);/* Hardware ID */
+    build_append_int_noprefix(table_data, 0, 8);       /* Address Base */
+    build_append_int_noprefix(table_data, 0, 4);       /* Size */
+    build_append_int_noprefix(table_data, SW64_MCU_GSI_BASE, 4);  /* GSI Base */
+    build_append_int_noprefix(table_data, 16, 4);      /* GSI Count */
+    build_append_int_noprefix(table_data, 0, 4);       /* Cascade Vector */
+}
+
 static void
 build_madt(GArray *table_data, BIOSLinker *linker, SW64MachineState *vms)
 {
+    int i;
+    const MemMapEntry *memmap = vms->memmap;
+    MachineState *ms = MACHINE(vms);
+    unsigned int num_cpus = ms->smp.max_cpus;
+    AcpiTable table = { .sig = "APIC", .rev = 4, .oem_id = vms->oem_id,
+                        .oem_table_id = vms->oem_table_id };
+
+    acpi_table_begin(&table, table_data);
+
+    /* Local Interrupt Controller Address */
+    build_append_int_noprefix(table_data, 0, 4);
+    /* Flags */
+    build_append_int_noprefix(table_data, 0, 4);
+
+    /* CINTC Structure */
+    for (i = 0; i < num_cpus; i++) {
+        build_append_int_noprefix(table_data, 0x80, 1); /* Type */
+        build_append_int_noprefix(table_data, 28, 1);   /* Length */
+        build_append_int_noprefix(table_data, 0x2, 1);  /* Version  */
+        build_append_int_noprefix(table_data, 0, 1);    /* Reserved */
+        /* Flags */
+        build_append_int_noprefix(table_data, 0x5 /* Enabled && Virtual */, 4);
+        build_append_int_noprefix(table_data, 0, 4);    /* Reserved */
+        build_append_int_noprefix(table_data, i, 4);    /* Hardware ID */
+        build_append_int_noprefix(table_data, 0, 4);    /* ACPI Processor UID */
+
+        /* Boot Flag Address */
+        if (i) {
+            build_append_int_noprefix(table_data, 0, 8);
+        } else {
+            build_append_int_noprefix(table_data,
+                                      memmap[VIRT_BOOT_FLAG].base, 8);
+        }
+    }
+
+    /* PINTC Structure */
+    build_append_int_noprefix(table_data, 0x81, 1);      /* Type */
+    build_append_int_noprefix(table_data, 60, 1);        /* Length */
+    build_append_int_noprefix(table_data, 0x2, 1);       /* Version */
+    build_append_int_noprefix(table_data, 0, 1);         /* Reserved */
+    /* Flags */
+    build_append_int_noprefix(table_data, 0x3 /* Enabled && Virtual */, 4);
+    build_append_int_noprefix(table_data, 0, 4);         /* Node */
+    build_append_int_noprefix(table_data, 0, 8);         /* Address Base */
+    build_append_int_noprefix(table_data, 0, 4);         /* Size*/
+    /* Number of sub Interrupt Controller, only support MCU INTC now */
+    build_append_int_noprefix(table_data, 1, 4);         /* N */
+
+    /* Sub PINTC Structure[0]: MCU INTC */
+    build_append_mcu_intc(table_data);
+
+    /* MSIC Structure */
+    build_append_int_noprefix(table_data, 0x82, 1);       /* Type */
+    build_append_int_noprefix(table_data, 56, 1);         /* Length */
+    build_append_int_noprefix(table_data, 0x2, 1);        /* Version */
+    build_append_int_noprefix(table_data, 0, 1);          /* Reserved */
+    build_append_int_noprefix(table_data, 0xf2000001, 4); /* Hardware ID */
+    /* Flags */
+    build_append_int_noprefix(table_data, 0x3 /* Enabled && Virtual */, 4);
+    build_append_int_noprefix(table_data, 0, 8);      /* Address Base */
+    build_append_int_noprefix(table_data, 0, 4);      /* Size*/
+    build_append_int_noprefix(table_data, 0, 4);      /* Cascade Vector */
+    build_append_int_noprefix(table_data, 0, 4);      /* Node */
+    build_append_int_noprefix(table_data, 0, 4);      /* RC */
+    build_append_int_noprefix(table_data, 256, 4);    /* Number of Interrupt */
+    build_append_int_noprefix(table_data,
+                              memmap[VIRT_MSI].base, 8);  /* Message Address */
+    build_append_int_noprefix(table_data, 0, 8);          /* Reserved[2] */
+
+    acpi_table_end(linker, &table);
 }
 
 /* DSDT */
@@ -200,6 +450,8 @@ static void
 build_dsdt(GArray *table_data, BIOSLinker *linker, SW64MachineState *vms)
 {
     Aml *scope, *dsdt;
+    const MemMapEntry *memmap = vms->memmap;
+    const int *irqmap = vms->irqmap;
     AcpiTable table = { .sig = "DSDT", .rev = 2, .oem_id = vms->oem_id,
                         .oem_table_id = vms->oem_table_id };
 
@@ -212,6 +464,14 @@ build_dsdt(GArray *table_data, BIOSLinker *linker, SW64MachineState *vms)
      * the RTC ACPI device at all when using UEFI.
      */
     scope = aml_scope("\\_SB");
+
+    acpi_dsdt_add_uart(scope, &memmap[VIRT_UART],
+                       (irqmap[VIRT_UART] + SW64_MCU_GSI_BASE));
+
+    acpi_dsdt_add_sunway_ged(scope, &memmap[VIRT_SUNWAY_GED],
+                       (irqmap[VIRT_SUNWAY_GED] + SW64_MCU_GSI_BASE));
+
+    acpi_dsdt_add_fw_cfg(scope, &memmap[VIRT_FW_CFG]);
     acpi_dsdt_add_pci(scope, SW64_PCIE_IRQMAP, vms);
 
     aml_append(dsdt, scope);
@@ -269,7 +529,8 @@ void sw64_acpi_build(SW64MachineState *vms, AcpiBuildTables *tables)
             .flags = 1 << ACPI_FADT_F_HW_REDUCED_ACPI,
             .xdsdt_tbl_offset = &dsdt,
         };
-        build_fadt(tables_blob, tables->linker, &fadt, vms->oem_id, vms->oem_table_id);
+        build_fadt(tables_blob, tables->linker, &fadt, vms->oem_id,
+                   vms->oem_table_id);
     }
 
     acpi_add_table(table_offsets, tables_blob);
@@ -284,6 +545,7 @@ void sw64_acpi_build(SW64MachineState *vms, AcpiBuildTables *tables)
         build_mcfg(tables_blob, tables->linker, &mcfg, vms->oem_id,
                    vms->oem_table_id);
     }
+
     /* XSDT is pointed to by RSDP */
     xsdt = tables_blob->len;
     build_xsdt(tables_blob, tables->linker, table_offsets, vms->oem_id,
@@ -343,7 +605,7 @@ static void sw64_acpi_build_update(void *build_opaque)
 
     acpi_build_tables_init(&tables);
 
-    sw64_acpi_build((SW64MachineState*)CORE3_MACHINE(qdev_get_machine()), &tables);
+    sw64_acpi_build((SW64MachineState *)MACHINE(qdev_get_machine()), &tables);
 
     acpi_ram_update(build_state->table_mr, tables.table_data);
     acpi_ram_update(build_state->rsdp_mr, tables.rsdp);
