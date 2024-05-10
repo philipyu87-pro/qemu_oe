@@ -98,7 +98,7 @@ static void acpi_dsdt_add_sunway_ged(Aml *scope, const MemMapEntry *ged_memmap,
     Aml *pkg, *pkg0;
 
     dev = aml_device("SMHP");
-    aml_append(dev, aml_name_decl("_HID", aml_string("SUNW_GED")));
+    aml_append(dev, aml_name_decl("_HID", aml_string("SUNW1000")));
     aml_append(dev, aml_name_decl("_UID", aml_int(0)));
 
     crs = aml_resource_template();
