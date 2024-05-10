@@ -26,11 +26,13 @@ struct SW64MachineState {
     MachineState parent;
     FWCfgState *fw_cfg;
     DeviceState *acpi_dev;
+    DeviceState *gpio_dev;
     PCIBus *bus;
     char *oem_id;
     char *oem_table_id;
     MemMapEntry *memmap;
     const int *irqmap;
+    Notifier powerdown_notifier;
 };
 
 #define TYPE_SW64_MACHINE   MACHINE_TYPE_NAME("sw64")
@@ -63,6 +65,7 @@ struct CORE4MachineState {
     MachineState parent;
     FWCfgState *fw_cfg;
     DeviceState *acpi_dev;
+    DeviceState *gpio_dev;
     PCIBus *bus;
     char *oem_id;
     char *oem_table_id;
@@ -109,6 +112,7 @@ enum {
     VIRT_PCIE_CFG,
     VIRT_HIGH_PCIE_MMIO,
     VIRT_MCU,
+    VIRT_GPIO,
 };
 
 typedef struct boot_params {
