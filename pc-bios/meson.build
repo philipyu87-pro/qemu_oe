@@ -40,6 +40,7 @@ blobs = [
   'c3-uefi-bios-sw',
   'core3-reset',
   'core3-hmcode',
+  'c4-uefi-bios-sw',
   'core4-reset',
   'core4-hmcode',
   'openbios-sparc32',

@@ -42,6 +42,7 @@
 
 static uint64_t base_rtc;
 static uint64_t last_update;
+unsigned long dtb_start_c4;
 
 void sw64_init_rtc_base_info(void)
 {
@@ -400,6 +401,9 @@ int sw64_load_dtb(MachineState *ms, BOOT_PARAMS *sunway_boot_params)
      * the DTB is copied again upon reset, even if addr points into RAM.
      */
     fdt_base = sunway_boot_params->dtb_start & (~0xfff0000000000000UL);
+
+    dtb_start_c4 = sunway_boot_params->dtb_start;
+
     rom_add_blob_fixed("dtb", ms->fdt, fdt_size, fdt_base);
 
     return 0;
@@ -463,6 +467,20 @@ FWCfgState *sw64_create_fw_cfg(hwaddr addr)
     fw_cfg = fw_cfg_init_mem_wide(addr + 8, addr, 8,
 		                  addr + 16, &address_space_memory);
     fw_cfg_add_i16(fw_cfg, FW_CFG_NB_CPUS, smp_cpus);
+
+    if (!ms->dtb) {
+        char *nodename;
+
+        nodename = g_strdup_printf("/soc/fw_cfg@8049");
+        qemu_fdt_add_subnode(ms->fdt, nodename);
+        qemu_fdt_setprop_string(ms->fdt, nodename,
+                                "compatible", "qemu,fw-cfg-mmio");
+        qemu_fdt_setprop(ms->fdt, nodename, "dma-coherent", NULL, 0);
+        qemu_fdt_setprop_sized_cells(ms->fdt, nodename,
+                                     "reg", 2, addr, 2, 0x18);
+        g_free(nodename);
+    }
+
     return fw_cfg;
 }
 

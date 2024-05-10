@@ -14,26 +14,16 @@
  * GNU General Public License for more details.
  *
  */
-#ifndef QEMU_SW64_CPU_QOM
-#define QEMU_SW64_CPU_QOM
+#ifndef QEMU_SW64_CPU_QOM_H
+#define QEMU_SW64_CPU_QOM_H
 
 #include "hw/core/cpu.h"
-#include "qom/object.h"
 
 #define TYPE_SW64_CPU "sw64-cpu"
+
 OBJECT_DECLARE_CPU_TYPE(SW64CPU, SW64CPUClass, SW64_CPU)
-/**
- * SW64CPUClass:
- * @parent_realize: The parent class' realize handler.
- * @parent_reset: The parent class' reset handler.
- *
- * An SW64 CPU model.
- */
-typedef struct SW64CPUClass {
-    /* private */
-    CPUClass parent_class;
-    /* public */
-    DeviceRealize parent_realize;
-    DeviceReset parent_reset;
-} SW64CPUClass;
+
+#define SW64_CPU_TYPE_SUFFIX "-" TYPE_SW64_CPU
+#define SW64_CPU_TYPE_NAME(model) model SW64_CPU_TYPE_SUFFIX
+
 #endif

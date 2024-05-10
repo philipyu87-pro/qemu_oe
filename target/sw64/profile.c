@@ -2256,8 +2256,7 @@ do_invalid:
     }
     count = tcg_temp_new();
     offs = offsetof(CPUSW64State, insn_count[index]);
-    tcg_gen_ld_i64(count, cpu_env, offs);
+    tcg_gen_ld_i64(count, tcg_env, offs);
     tcg_gen_addi_i64(count, count, 1);
-    tcg_gen_st_i64(count, cpu_env, offs);
-    tcg_temp_free(count);
+    tcg_gen_st_i64(count, tcg_env, offs);
 }

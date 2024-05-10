@@ -13,6 +13,8 @@
 #define CORE4_BOARD(obj) \
     OBJECT_CHECK(BoardState, (obj), TYPE_CORE4_BOARD)
 
+extern unsigned long dtb_start_c4;
+
 struct SW64MachineClass {
     MachineClass parent;
 };
@@ -63,6 +65,7 @@ struct CORE4MachineState {
     char *oem_table_id;
     const MemMapEntry *memmap;
     const int *irqmap;
+    int fdt_size;
 };
 
 #define TYPE_CORE4_MACHINE   MACHINE_TYPE_NAME("core4")

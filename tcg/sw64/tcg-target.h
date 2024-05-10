@@ -44,6 +44,12 @@ typedef enum {
 #define TCG_TARGET_STACK_ALIGN          16
 #define TCG_TARGET_CALL_ALIGN_ARGS      1 /*luo*/
 #define TCG_TARGET_CALL_STACK_OFFSET    0 /*luo*/
+#define TCG_TARGET_CALL_ARG_I32         TCG_CALL_ARG_NORMAL
+#define TCG_TARGET_CALL_ARG_I64         TCG_CALL_ARG_NORMAL
+#define TCG_TARGET_CALL_ARG_I128        TCG_CALL_ARG_NORMAL
+#define TCG_TARGET_CALL_RET_I128        TCG_CALL_RET_NORMAL
+
+/* optional instructions */
 #define TCG_TARGET_HAS_neg_i64          1
 #define TCG_TARGET_HAS_direct_jump      0
 #define TCG_TARGET_HAS_goto_ptr         1
@@ -58,6 +64,7 @@ typedef enum {
 #define TCG_TARGET_HAS_extract_i32	1
 #define TCG_TARGET_HAS_sextract_i32	0
 #define TCG_TARGET_HAS_extract2_i32	0
+#define TCG_TARGET_HAS_negsetcond_i32   0
 #define TCG_TARGET_HAS_add2_i32		0
 #define TCG_TARGET_HAS_sub2_i32		0
 #define TCG_TARGET_HAS_sub2_i32		0
@@ -89,6 +96,8 @@ typedef enum {
 #define TCG_TARGET_HAS_extract_i64	1
 #define TCG_TARGET_HAS_sextract_i64	0
 #define TCG_TARGET_HAS_extract2_i64	0
+#define TCG_TARGET_HAS_negsetcond_i64   0
+#define TCG_TARGET_HAS_extr_i64_i32     0
 #define TCG_TARGET_HAS_extrl_i64_i32	0
 #define TCG_TARGET_HAS_extrh_i64_i32	0
 #define TCG_TARGET_HAS_ext8s_i64	0
@@ -115,10 +124,12 @@ typedef enum {
 #define TCG_TARGET_HAS_muls2_i64	0
 #define TCG_TARGET_HAS_muluh_i64	1
 #define TCG_TARGET_HAS_mulsh_i64	1
+
+#define TCG_TARGET_HAS_qemu_ldst_i128   0
+
 #define TCG_TARGET_DEFAULT_MO (0)
 #define TCG_TARGET_HAS_MEMORY_BSWAP     0
 /* optional instructions */
-void tb_target_set_jmp_target(uintptr_t, uintptr_t, uintptr_t, uintptr_t);
 #ifdef CONFIG_SOFTMMU
 #define TCG_TARGET_NEED_LDST_LABELS
 #endif

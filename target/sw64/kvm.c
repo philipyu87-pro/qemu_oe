@@ -83,8 +83,13 @@ void kvm_sw64_reset_vcpu(SW64CPU *cpu)
     if (test_feature(env, SW64_FEATURE_CORE3))
         regs->c3_regs.pc = core3_init_pc;
     else if (test_feature(env, SW64_FEATURE_CORE4))
+    else if (test_feature(env, SW64_FEATURE_CORE4)) {
+        if (kvm_arch_vcpu_id(cs) == 0) {
+            regs->c4_regs.r[16] = 0xDEED2024;
+            regs->c4_regs.r[17] = dtb_start_c4;
+	}
         regs->c4_regs.pc = core4_init_pc;
-
+    }
     ret = kvm_vcpu_ioctl(cs, KVM_SET_REGS, regs);
     if (ret < 0) {
         fprintf(stderr, "kvm_sw64_vcpu_init failed: %s\n", strerror(-ret));

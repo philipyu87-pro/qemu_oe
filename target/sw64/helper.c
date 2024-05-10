@@ -18,6 +18,7 @@
 
 #include "cpu.h"
 #include "exec/exec-all.h"
+#include "exec/tb-flush.h"
 #include "fpu/softfloat.h"
 #include "exec/helper-proto.h"
 #include "hw/core/cpu.h"
@@ -62,7 +63,7 @@ do_pgmiss:
         pt = (((addr>>52)&0x1) == 1) ? env->csr[C4_PTBR_SYS] : env->csr[C4_PTBR_USR];
     }
     index = (addr >> (TARGET_PAGE_BITS + 3 * TARGET_LEVEL_BITS)) & ((1 << TARGET_LEVEL_BITS)-1);
-    L1pte = ldq_phys_clear(cs, pt + index * 8);
+    L1pte = ldq_phys_clear(cs, pt + index * 8) & PTE_MASK;
     if ((L1pte & PTE_VALID) == 0) {
         ret = MM_K_TNV;
         goto exit;
@@ -78,7 +79,7 @@ do_pgmiss:
     pt = L1pte >> pte_pfn_s << TARGET_PAGE_BITS;
 
     index = (addr >> (TARGET_PAGE_BITS + 2 * TARGET_LEVEL_BITS)) & ((1 << TARGET_LEVEL_BITS)-1);
-    L2pte = ldq_phys_clear(cs, pt + index * 8);
+    L2pte = ldq_phys_clear(cs, pt + index * 8) & PTE_MASK;
 
     if ((L2pte & PTE_VALID) == 0) {
         ret = MM_K_TNV;
@@ -96,7 +97,7 @@ do_pgmiss:
     pt = L2pte >> pte_pfn_s << TARGET_PAGE_BITS;
 
     index = (addr >> (TARGET_PAGE_BITS + 1 * TARGET_LEVEL_BITS)) & ((1 << TARGET_LEVEL_BITS)-1);
-    L3pte = ldq_phys_clear(cs, pt + index * 8);
+    L3pte = ldq_phys_clear(cs, pt + index * 8) & PTE_MASK;
 
     if ((L3pte & PTE_VALID) == 0) {
         ret = MM_K_TNV;
@@ -114,7 +115,7 @@ do_pgmiss:
     pt = L3pte >> pte_pfn_s << TARGET_PAGE_BITS;
 
     index = (addr >> TARGET_PAGE_BITS) & ((1 << TARGET_LEVEL_BITS)-1);
-    L4pte = ldq_phys_clear(cs, pt + index * 8);
+    L4pte = ldq_phys_clear(cs, pt + index * 8) & PTE_MASK;
     if ((L4pte & PTE_VALID) == 0) {
         ret = MM_K_TNV;
         goto exit;
@@ -156,7 +157,6 @@ bool sw64_cpu_tlb_fill(CPUState *cs, vaddr address, int size,
 		      MMUAccessType access_type, int mmu_idx,
 		      bool probe, uintptr_t retaddr)
 {
-/*
     SW64CPU *cpu = SW64_CPU(cs);
     CPUSW64State *env = &cpu->env;
     target_ulong phys;
@@ -194,7 +194,6 @@ do_pgmiss:
 done:
     tlb_set_page(cs, address & TARGET_PAGE_MASK, phys & TARGET_PAGE_MASK, prot,
                  mmu_idx, TARGET_PAGE_SIZE);
-*/
     return true;
 }
 
@@ -261,6 +260,7 @@ void sw64_cpu_do_interrupt(CPUState *cs)
         break;
     case EXCP_CLK_INTERRUPT:
     case EXCP_DEV_INTERRUPT:
+    case EXCP_IINM:
         if (test_feature(env, SW64_FEATURE_CORE3))
                 i = 0xE80;/* core3 */
         else if (test_feature(env, SW64_FEATURE_CORE4))
@@ -298,6 +298,13 @@ bool sw64_cpu_exec_interrupt(CPUState *cs, int interrupt_request)
         IER = INT_EN;
         INT_STAT = C4_INT_STAT;
 	PCI_INT = PCIE_INT;
+    }
+
+    if (interrupt_request & CPU_INTERRUPT_IINM) {
+        idx = EXCP_IINM;
+        env->csr[IINM] = 1UL << 1;
+        cs->interrupt_request &= ~CPU_INTERRUPT_IINM;
+        goto done;
     }
 
     if (interrupt_request & CPU_INTERRUPT_II0) {
@@ -416,7 +423,7 @@ void cpu_sw64_store_fpcr(CPUSW64State* env, uint64_t val) {
 
 uint64_t helper_read_csr(CPUSW64State *env, uint64_t index)
 {
-    if (index == C3_PRI_BASE)
+    if ((index == C3_PRI_BASE) || (index == C4_PRI_BASE))
         env->csr[index] = 0x10000;
 #ifndef CONFIG_USER_ONLY
     if (index == SHTCLOCK)
@@ -460,6 +467,8 @@ void helper_write_csr(CPUSW64State *env, uint64_t index, uint64_t va)
     if (index == C4_INT_CLR) {
         env->csr[C4_INT_STAT] &= ~va;
     }
+    if (index == IINM)
+        env->csr[index] &= ~va;
     if ((index == C4_TIMER_CTL) && (va == 1)) {
         timer_mod(cpu->alarm_timer, qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) + env->csr[C4_TIMER_TH]);
     }
@@ -474,7 +483,7 @@ uint64_t cpu_sw64_load_fpcr(CPUSW64State *env)
 
 void helper_tb_flush(CPUSW64State *env)
 {
-//    tb_flush(CPU(sw64_env_get_cpu(env)));
+    tb_flush(CPU(sw64_env_get_cpu(env)));
 }
 
 void helper_cpustate_update(CPUSW64State *env, uint64_t pc)

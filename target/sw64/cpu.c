@@ -36,6 +36,15 @@ static void sw64_cpu_set_pc(CPUState *cs, vaddr value)
     cpu->env.pc = value;
 }
 
+static void sw64_restore_state_to_opc(CPUState *cs,
+                                       const TranslationBlock *tb,
+                                       const uint64_t *data)
+{
+    SW64CPU *cpu = SW64_CPU(cs);
+
+    cpu->env.pc = data[0];
+}
+
 static void sw64_cpu_dump_state(CPUState *cs, FILE *f, int flags)
 {
     SW64CPU *cpu = SW64_CPU(cs);
@@ -242,7 +251,7 @@ bool sw64_cpu_has_work(CPUState *cs)
      * wake up by hard interrupt, timer, ii, mail or mchk.
      */
     return cs->interrupt_request & (CPU_INTERRUPT_HARD | CPU_INTERRUPT_TIMER |
-                                    CPU_INTERRUPT_II0 | CPU_INTERRUPT_MCHK);
+                                    CPU_INTERRUPT_II0 | CPU_INTERRUPT_MCHK | CPU_INTERRUPT_IINM);
 }
 
 static void sw64_cpu_initfn(Object *obj)
@@ -313,8 +322,9 @@ static const struct SysemuCPUOps sw64_sysemu_ops = {
 
 #include "hw/core/tcg-cpu-ops.h"
 
-__attribute__((unused)) static const struct TCGCPUOps sw64_tcg_ops = {
-    //.initialize = sw64_translate_init,
+static const struct TCGCPUOps sw64_tcg_ops = {
+    .initialize = sw64_translate_init,
+    .restore_state_to_opc = sw64_restore_state_to_opc,
 
 #ifndef CONFIG_USER_ONLY
     .tlb_fill = sw64_cpu_tlb_fill,
@@ -351,7 +361,7 @@ static void sw64_cpu_class_init(ObjectClass *oc, void *data)
     cc->gdb_num_core_regs = 67;
     cc->gdb_core_xml_file = "sw64-core.xml";
 
-//    cc->tcg_ops = &sw64_tcg_ops;
+    cc->tcg_ops = &sw64_tcg_ops;
 }
 
 static const SW64CPUInfo sw64_cpus[] =

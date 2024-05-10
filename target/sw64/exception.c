@@ -16,9 +16,9 @@ G_NORETURN void sw64_cpu_do_unaligned_access(CPUState *cs, vaddr addr,
     CPUSW64State *env = &cpu->env;
     uint32_t insn = 0;
 
-//    if (retaddr) {
-//        cpu_restore_state(cs, retaddr);
-//    }
+    if (retaddr) {
+        cpu_restore_state(cs, retaddr);
+    }
 
     fprintf(stderr, "Error %s addr = %lx\n", __func__, addr);
     if (test_feature(env, SW64_FEATURE_CORE3))
@@ -58,7 +58,7 @@ void G_NORETURN dynamic_excp(CPUSW64State *env, uintptr_t retaddr, int excp,
     env->error_code = error;
     if (retaddr) {
         /* FIXME: Not jump to another tb, but jump to next insn emu */
-//        cpu_restore_state(cs, retaddr); attention !!!!!!!
+        cpu_restore_state(cs, retaddr);
         /* Floating-point exceptions (our only users) point to the next PC.  */
         env->pc += 4;
     }

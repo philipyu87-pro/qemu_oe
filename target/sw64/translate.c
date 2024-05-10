@@ -3,6 +3,10 @@
 #define DEVELOP_SW64 1
 #ifdef DEVELOP_SW64
 
+#define HELPER_H "helper.h"
+#include "exec/helper-info.c.inc"
+#undef  HELPER_H
+
 #define ILLEGAL(x)                                              \
     do {                                                        \
         printf("Illegal SW64 0x%x at line %d!\n", x, __LINE__); \
@@ -24,8 +28,6 @@ TCGv cpu_lock_value;
 TCGv cpu_hm_ir[31];
 #endif
 
-#include "exec/gen-icount.h"
-
 void sw64_translate_init(void)
 {
 #define DEF_VAR(V) \
@@ -44,7 +46,7 @@ void sw64_translate_init(void)
         DEF_VAR(lock_value),
 #endif
     };
-    cpu_pc = tcg_global_mem_new_i64(cpu_env,
+    cpu_pc = tcg_global_mem_new_i64(tcg_env,
                                     offsetof(CPUSW64State, pc), "PC");
 
 #undef DEF_VAR
@@ -81,23 +83,23 @@ void sw64_translate_init(void)
 
     for (i = 0; i < 31; i++) {
         cpu_std_ir[i] = tcg_global_mem_new_i64(
-            cpu_env, offsetof(CPUSW64State, ir[i]), ireg_names[i]);
+            tcg_env, offsetof(CPUSW64State, ir[i]), ireg_names[i]);
     }
 
     for (i = 0; i < 128; i++) {
         cpu_fr[i] = tcg_global_mem_new_i64(
-            cpu_env, offsetof(CPUSW64State, fr[i]), freg_names[i]);
+            tcg_env, offsetof(CPUSW64State, fr[i]), freg_names[i]);
     }
     for (i = 0; i < ARRAY_SIZE(vars); ++i) {
         const GlobalVar* v = &vars[i];
-        *v->var = tcg_global_mem_new_i64(cpu_env, v->ofs, v->name);
+        *v->var = tcg_global_mem_new_i64(tcg_env, v->ofs, v->name);
     }
 #ifndef CONFIG_USER_ONLY
     memcpy(cpu_hm_ir, cpu_std_ir, sizeof(cpu_hm_ir));
     for (i = 0; i < 10; i++) {
         int r = shadow_index[i];
         cpu_hm_ir[r] = tcg_global_mem_new_i64(
-            cpu_env, offsetof(CPUSW64State, sr[i]), shadow_names[i]);
+            tcg_env, offsetof(CPUSW64State, sr[i]), shadow_names[i]);
     }
 #endif
 }
@@ -109,8 +111,8 @@ static bool in_superpage(DisasContext* ctx, int64_t addr)
 
 bool use_exit_tb(DisasContext* ctx)
 {
-    return ((tb_cflags(ctx->base.tb) & CF_LAST_IO) ||
-            ctx->base.singlestep_enabled || singlestep);
+    return ((tb_cflags(ctx->base.tb) & 1) ||
+            ctx->base.singlestep_enabled || 1);
 }
 
 bool use_goto_tb(DisasContext* ctx, uint64_t dest)
@@ -164,7 +166,7 @@ void gen_fold_mzero(TCGCond cond, TCGv dest, TCGv src)
 static TCGv load_zero(DisasContext *ctx)
 {
     if (!ctx->zero) {
-        ctx->zero = tcg_const_i64(0);
+        ctx->zero = tcg_constant_i64(0);
     }
     return ctx->zero;
 }
@@ -172,7 +174,6 @@ static TCGv load_zero(DisasContext *ctx)
 static void free_context_temps(DisasContext *ctx)
 {
     if (ctx->zero) {
-        tcg_temp_free(ctx->zero);
         ctx->zero = NULL;
     }
 }
@@ -190,11 +191,9 @@ static void gen_excp_1(int exception, int error_code)
 {
     TCGv_i32 tmp1, tmp2;
 
-    tmp1 = tcg_const_i32(exception);
-    tmp2 = tcg_const_i32(error_code);
-    gen_helper_excp(cpu_env, tmp1, tmp2);
-    tcg_temp_free_i32(tmp2);
-    tcg_temp_free_i32(tmp1);
+    tmp1 = tcg_constant_i32(exception);
+    tmp2 = tcg_constant_i32(error_code);
+    gen_helper_excp(tcg_env, tmp1, tmp2);
 }
 
 static DisasJumpType gen_excp(DisasContext* ctx, int exception,
@@ -242,8 +241,6 @@ static void gen_ins_l(DisasContext* ctx, TCGv vc, TCGv va, TCGv vb,
     tcg_gen_shli_i64(shift, shift, 3);
     tcg_gen_shl_i64(vc, tmp, shift);
 
-    tcg_temp_free(shift);
-    tcg_temp_free(tmp);
 }
 
 static void gen_ins_h(DisasContext* ctx, TCGv vc, TCGv va, TCGv vb,
@@ -260,8 +257,6 @@ static void gen_ins_h(DisasContext* ctx, TCGv vc, TCGv va, TCGv vb,
 
     tcg_gen_shr_i64(vc, tmp, shift);
     tcg_gen_shri_i64(vc, vc, 1);
-    tcg_temp_free(shift);
-    tcg_temp_free(tmp);
 }
 
 static void gen_ext_l(DisasContext* ctx, TCGv vc, TCGv va, TCGv vb,
@@ -276,8 +271,6 @@ static void gen_ext_l(DisasContext* ctx, TCGv vc, TCGv va, TCGv vb,
 
     tcg_gen_andi_i64(vc, tmp, zapnot_mask(byte_mask));
 
-    tcg_temp_free(shift);
-    tcg_temp_free(tmp);
 }
 
 static void gen_ext_h(DisasContext* ctx, TCGv vc, TCGv va, TCGv vb,
@@ -294,8 +287,6 @@ static void gen_ext_h(DisasContext* ctx, TCGv vc, TCGv va, TCGv vb,
 
     tcg_gen_andi_i64(vc, tmp, zapnot_mask(byte_mask));
 
-    tcg_temp_free(shift);
-    tcg_temp_free(tmp);
 }
 
 static void gen_mask_l(DisasContext* ctx, TCGv vc, TCGv va, TCGv vb,
@@ -311,8 +302,6 @@ static void gen_mask_l(DisasContext* ctx, TCGv vc, TCGv va, TCGv vb,
 
     tcg_gen_andc_i64(vc, va, mask);
 
-    tcg_temp_free(mask);
-    tcg_temp_free(shift);
 }
 
 static void gen_mask_h(DisasContext *ctx, TCGv vc, TCGv va, TCGv vb,
@@ -339,13 +328,11 @@ static void gen_mask_h(DisasContext *ctx, TCGv vc, TCGv va, TCGv vb,
 
     tcg_gen_andc_i64(vc, va, mask);
 
-    tcg_temp_free(mask);
-    tcg_temp_free(shift);
 }
 
 static void gen_lshift_mask(TCGv v0, TCGv v1, int size)
 {
-    TCGv mask = tcg_const_i64((1UL << size) - 1);
+    TCGv mask = tcg_constant_i64((1UL << size) - 1);
     int i;
 
     tcg_gen_shl_i64(mask, mask, v1);
@@ -356,7 +343,6 @@ static void gen_lshift_mask(TCGv v0, TCGv v1, int size)
         tcg_gen_shli_i64(mask, v0, i);
         tcg_gen_or_i64(v0, mask, v0);
     }
-    tcg_temp_free(mask);
 }
 
 static void gen_lshifti_mask(TCGv v0, int v1, int size)
@@ -373,7 +359,7 @@ static void gen_lshifti_mask(TCGv v0, int v1, int size)
 
 static void gen_rshift_mask(TCGv v0, TCGv v1, int size)
 {
-    TCGv mask = tcg_const_i64((1UL << size) - 1);
+    TCGv mask = tcg_constant_i64((1UL << size) - 1);
     int i;
 
     tcg_gen_shr_i64(mask, mask, v1);
@@ -383,7 +369,6 @@ static void gen_rshift_mask(TCGv v0, TCGv v1, int size)
         tcg_gen_shli_i64(mask, v0, i);
         tcg_gen_or_i64(v0, mask, v0);
     }
-    tcg_temp_free(mask);
 }
 
 static void gen_rshifti_mask(TCGv v0, int v1, int size)
@@ -417,13 +402,11 @@ static void gen_rsign_mask(TCGv v0, TCGv v1,int size)
         tcg_gen_or_i64(tmp, mask, tmp);
     }
     tcg_gen_andc_i64(v0, tmp, v0);
-    tcg_temp_free(mask);
-    tcg_temp_free(tmp);
 }
 
 static inline void gen_load_mem(
     DisasContext *ctx, void (*tcg_gen_qemu_load)(TCGv t0, TCGv t1, int flags),
-    int ra, int rb, int32_t disp16, bool fp, bool clear)
+    int ra, int rb, int32_t disp16, bool fp, uint64_t mask)
 {
     TCGv tmp, addr, va;
 
@@ -444,21 +427,19 @@ static inline void gen_load_mem(
         tcg_gen_mov_i64(tmp, addr);
         addr = tmp;
     }
-    if (clear) {
-        tcg_gen_andi_i64(tmp, addr, ~0x7UL);
-        addr = tmp;
+    if (mask) {
+        tcg_gen_andi_i64(tmp, addr, mask);
     }
 
     va = (fp ? cpu_fr[ra] : load_gir(ctx, ra));
     tcg_gen_qemu_load(va, addr, ctx->mem_idx);
-    //gen_helper_trace_mem(cpu_env, addr, va);
+    gen_helper_trace_mem(tcg_env, addr, va);
 
-    tcg_temp_free(tmp);
 }
 
 static inline void gen_store_mem(
     DisasContext *ctx, void (*tcg_gen_qemu_store)(TCGv t0, TCGv t1, int flags),
-    int ra, int rb, int32_t disp16, bool fp, bool clear)
+    int ra, int rb, int32_t disp16, bool fp, uint64_t mask)
 {
     TCGv tmp, addr, va;
 
@@ -471,21 +452,19 @@ static inline void gen_store_mem(
         tcg_gen_mov_i64(tmp, addr);
         addr = tmp;
     }
-    if (clear) {
-        tcg_gen_andi_i64(tmp, addr, ~0x7);
-        addr = tmp;
+    if (mask) {
+        tcg_gen_andi_i64(tmp, addr, mask);
     }
     va = (fp ? cpu_fr[ra] : load_gir(ctx, ra));
 
     tcg_gen_qemu_store(va, addr, ctx->mem_idx);
-    gen_helper_trace_mem(cpu_env, addr, va);
-    tcg_temp_free(tmp);
+    gen_helper_trace_mem(tcg_env, addr, va);
 }
 
 static void cal_with_iregs_2(DisasContext *ctx, TCGv vc, TCGv va, TCGv vb,
                              int32_t disp13, uint16_t fn)
 {
-    TCGv tmp, t1;
+    TCGv tmp, t1, tmp1;
     TCGv_i32 tmpa, tmpb, tmpc;
 
     switch (fn & 0xff) {
@@ -505,7 +484,6 @@ static void cal_with_iregs_2(DisasContext *ctx, TCGv vc, TCGv va, TCGv vb,
         tcg_gen_shli_i64(tmp, va, 2);
         tcg_gen_add_i64(tmp, tmp, vb);
         tcg_gen_ext32s_i64(vc, tmp);
-        tcg_temp_free(tmp);
         break;
     case 0x03:
         /* S4SUBW */
@@ -513,7 +491,6 @@ static void cal_with_iregs_2(DisasContext *ctx, TCGv vc, TCGv va, TCGv vb,
         tcg_gen_shli_i64(tmp, va, 2);
         tcg_gen_sub_i64(tmp, tmp, vb);
         tcg_gen_ext32s_i64(vc, tmp);
-        tcg_temp_free(tmp);
         break;
     case 0x04:
         /* S8ADDW */
@@ -521,7 +498,6 @@ static void cal_with_iregs_2(DisasContext *ctx, TCGv vc, TCGv va, TCGv vb,
         tcg_gen_shli_i64(tmp, va, 3);
         tcg_gen_add_i64(tmp, tmp, vb);
         tcg_gen_ext32s_i64(vc, tmp);
-        tcg_temp_free(tmp);
         break;
     case 0x05:
         /* S8SUBW */
@@ -529,7 +505,6 @@ static void cal_with_iregs_2(DisasContext *ctx, TCGv vc, TCGv va, TCGv vb,
         tcg_gen_shli_i64(tmp, va, 3);
         tcg_gen_sub_i64(tmp, tmp, vb);
         tcg_gen_ext32s_i64(vc, tmp);
-        tcg_temp_free(tmp);
         break;
 
     case 0x08:
@@ -545,28 +520,24 @@ static void cal_with_iregs_2(DisasContext *ctx, TCGv vc, TCGv va, TCGv vb,
         tmp = tcg_temp_new();
         tcg_gen_shli_i64(tmp, va, 2);
         tcg_gen_add_i64(vc, tmp, vb);
-        tcg_temp_free(tmp);
         break;
     case 0x0b:
         /* S4SUBL */
         tmp = tcg_temp_new();
         tcg_gen_shli_i64(tmp, va, 2);
         tcg_gen_sub_i64(vc, tmp, vb);
-        tcg_temp_free(tmp);
         break;
     case 0x0c:
         /* S8ADDL */
         tmp = tcg_temp_new();
         tcg_gen_shli_i64(tmp, va, 3);
         tcg_gen_add_i64(vc, tmp, vb);
-        tcg_temp_free(tmp);
         break;
     case 0x0d:
         /* S8SUBL */
         tmp = tcg_temp_new();
         tcg_gen_shli_i64(tmp, va, 3);
         tcg_gen_sub_i64(vc, tmp, vb);
-        tcg_temp_free(tmp);
         break;
     case 0x10:
         /* MULW */
@@ -583,9 +554,6 @@ static void cal_with_iregs_2(DisasContext *ctx, TCGv vc, TCGv va, TCGv vb,
         tcg_gen_extrl_i64_i32(tmpb, vb);
         tcg_gen_div_i32(tmpc, tmpa, tmpb);
         tcg_gen_ext_i32_i64(vc, tmpc);
-        tcg_temp_free_i32(tmpa);
-        tcg_temp_free_i32(tmpb);
-        tcg_temp_free_i32(tmpc);
         break;
     case 0x12:
         /* UDIVW */
@@ -597,9 +565,6 @@ static void cal_with_iregs_2(DisasContext *ctx, TCGv vc, TCGv va, TCGv vb,
         tcg_gen_extrl_i64_i32(tmpb, vb);
         tcg_gen_divu_i32(tmpc, tmpa, tmpb);
         tcg_gen_extu_i32_i64(vc, tmpc);
-        tcg_temp_free_i32(tmpa);
-        tcg_temp_free_i32(tmpb);
-        tcg_temp_free_i32(tmpc);
         break;
     case 0x13:
         /* REMW */
@@ -611,9 +576,6 @@ static void cal_with_iregs_2(DisasContext *ctx, TCGv vc, TCGv va, TCGv vb,
         tcg_gen_extrl_i64_i32(tmpb, vb);
         tcg_gen_rem_i32(tmpc, tmpa, tmpb);
         tcg_gen_ext_i32_i64(vc, tmpc);
-        tcg_temp_free_i32(tmpa);
-        tcg_temp_free_i32(tmpb);
-        tcg_temp_free_i32(tmpc);
         break;
     case 0x14:
         /* UREMW */
@@ -625,9 +587,6 @@ static void cal_with_iregs_2(DisasContext *ctx, TCGv vc, TCGv va, TCGv vb,
         tcg_gen_extrl_i64_i32(tmpb, vb);
         tcg_gen_remu_i32(tmpc, tmpa, tmpb);
         tcg_gen_extu_i32_i64(vc, tmpc);
-        tcg_temp_free_i32(tmpa);
-        tcg_temp_free_i32(tmpb);
-        tcg_temp_free_i32(tmpc);
         break;
     case 0x18:
         /* MULL */
@@ -637,7 +596,6 @@ static void cal_with_iregs_2(DisasContext *ctx, TCGv vc, TCGv va, TCGv vb,
         /* MULH */
         tmp = tcg_temp_new();
         tcg_gen_mulu2_i64(tmp, vc, va, vb);
-        tcg_temp_free(tmp);
         break;
     case 0x1A:
         /* DIVL */
@@ -662,18 +620,16 @@ static void cal_with_iregs_2(DisasContext *ctx, TCGv vc, TCGv va, TCGv vb,
     case 0x1E:
         /* TODO:ADDPI */
         arch_assert(test_feature(ctx->env, SW64_FEATURE_CORE4));
-        tmp = tcg_const_i64(disp13);
+        tmp = tcg_constant_i64(disp13);
         tcg_gen_shli_i64(tmp, tmp, 2);
 	tcg_gen_addi_i64(vc, tmp, ctx->base.pc_next & ~3UL);
-        tcg_temp_free_i64(tmp);
         break;
     case 0x1F:
         /* ADDPIS */
         arch_assert(test_feature(ctx->env, SW64_FEATURE_CORE4));
-        tmp = tcg_const_i64(disp13);
+        tmp = tcg_constant_i64(disp13);
         tcg_gen_shli_i64(tmp, tmp, 16);
         tcg_gen_addi_i64(vc, tmp, ctx->base.pc_next & 0xffffffffffff0000);
-        tcg_temp_free_i64(tmp);
         break;
     case 0x28:
         /* CMPEQ */
@@ -699,23 +655,19 @@ static void cal_with_iregs_2(DisasContext *ctx, TCGv vc, TCGv va, TCGv vb,
         /* SBT */
         arch_assert(test_feature(ctx->env, SW64_FEATURE_CORE4));
         tmp = tcg_temp_new_i64();
-        t1 = tcg_const_i64(1);
+        t1 = tcg_constant_i64(1);
         tcg_gen_andi_i64(tmp, vb, 0x3f);
         tcg_gen_shl_i64(tmp, t1, tmp);
         tcg_gen_or_i64(vc, va, tmp);
-        tcg_temp_free_i64(tmp);
-        tcg_temp_free_i64(t1);
         break;
     case 0x2E:
         /* CBT */
         arch_assert(test_feature(ctx->env, SW64_FEATURE_CORE4));
         tmp = tcg_temp_new_i64();
-        t1 = tcg_const_i64(1);
+        t1 = tcg_constant_i64(1);
         tcg_gen_andi_i64(tmp, vb, 0x3f);
         tcg_gen_shl_i64(tmp, t1, tmp);
         tcg_gen_andc_i64(vc, va, tmp);
-        tcg_temp_free_i64(tmp);
-        tcg_temp_free_i64(t1);
         break;
     case 0x38:
         /* AND */
@@ -778,21 +730,18 @@ static void cal_with_iregs_2(DisasContext *ctx, TCGv vc, TCGv va, TCGv vb,
         tmp = tcg_temp_new();
         tcg_gen_andi_i64(tmp, vb, 0x3f);
         tcg_gen_shl_i64(vc, va, tmp);
-        tcg_temp_free(tmp);
         break;
     case 0x49:
         /* SRL/SRLL */
         tmp = tcg_temp_new();
         tcg_gen_andi_i64(tmp, vb, 0x3f);
         tcg_gen_shr_i64(vc, va, tmp);
-        tcg_temp_free(tmp);
         break;
     case 0x4a:
         /* SRA/SRAL */
         tmp = tcg_temp_new();
         tcg_gen_andi_i64(tmp, vb, 0x3f);
         tcg_gen_sar_i64(vc, va, tmp);
-        tcg_temp_free(tmp);
         break;
     case 0x4B:
         /* ROLL */
@@ -800,17 +749,16 @@ static void cal_with_iregs_2(DisasContext *ctx, TCGv vc, TCGv va, TCGv vb,
         tmp = tcg_temp_new_i64();
         tcg_gen_andi_i64(tmp, vb, 0x3f);
         tcg_gen_rotl_i64(vc, va, tmp);
-        tcg_temp_free_i64(tmp);
         break;
     case 0x4C:
         /* SLLW */
         arch_assert(test_feature(ctx->env, SW64_FEATURE_CORE4));
         tmp = tcg_temp_new();
+        tmp1 = tcg_temp_new();
         tcg_gen_andi_i64(tmp, vb, 0x1f);
-        tcg_gen_ext32u_i64(va, va);
-        tcg_gen_shl_i64(vc, va, tmp);
+        tcg_gen_ext32u_i64(tmp1, va);
+        tcg_gen_shl_i64(vc, tmp1, tmp);
         tcg_gen_ext32u_i64(vc, vc);
-        tcg_temp_free(tmp);
         break;
     case 0x4D:
         /* SRLW */
@@ -820,7 +768,6 @@ static void cal_with_iregs_2(DisasContext *ctx, TCGv vc, TCGv va, TCGv vb,
         tcg_gen_ext32u_i64(va, va);
         tcg_gen_shr_i64(vc, va, tmp);
         tcg_gen_ext32u_i64(vc, vc);
-        tcg_temp_free(tmp);
         break;
     case 0x4E:
         /* SRAW */
@@ -830,7 +777,6 @@ static void cal_with_iregs_2(DisasContext *ctx, TCGv vc, TCGv va, TCGv vb,
         tcg_gen_ext32s_i64(va, va);
         tcg_gen_sar_i64(vc, va, tmp);
         tcg_gen_ext32u_i64(vc, vc);
-        tcg_temp_free(tmp);
         break;
     case 0x4F:
         /* ROLW */
@@ -842,9 +788,6 @@ static void cal_with_iregs_2(DisasContext *ctx, TCGv vc, TCGv va, TCGv vb,
         tcg_gen_extrl_i64_i32(tmpb, vb);
         tcg_gen_rotl_i32(tmpc, tmpa, tmpb);
         tcg_gen_extu_i32_i64(vc, tmpc);
-        tcg_temp_free_i32(tmpa);
-        tcg_temp_free_i32(tmpb);
-        tcg_temp_free_i32(tmpc);
         break;
     case 0x50:
         /* EXTLB */
@@ -896,7 +839,6 @@ static void cal_with_iregs_2(DisasContext *ctx, TCGv vc, TCGv va, TCGv vb,
         tmp = tcg_temp_new_i64();
         tcg_gen_andi_i64(tmp, vb, 0xffffUL);
         tcg_gen_bswap16_i64(vc, tmp, TCG_BSWAP_IZ);
-        tcg_temp_free_i64(tmp);
         break;
     case 0x5C:
         /* REVBW */
@@ -904,7 +846,6 @@ static void cal_with_iregs_2(DisasContext *ctx, TCGv vc, TCGv va, TCGv vb,
         tmp = tcg_temp_new_i64();
         tcg_gen_andi_i64(tmp, vb, 0xffffffffUL);
         tcg_gen_bswap32_i64(vc, tmp, TCG_BSWAP_IZ);
-        tcg_temp_free_i64(tmp);
         break;
     case 0x5D:
         /* REVBL */
@@ -919,7 +860,7 @@ static void cal_with_iregs_2(DisasContext *ctx, TCGv vc, TCGv va, TCGv vb,
     case 0x5F:
         /* CASL */
         arch_assert(test_feature(ctx->env, SW64_FEATURE_CORE4));
-        tcg_gen_atomic_cmpxchg_i64(vc, vb, va, vc, ctx->mem_idx, MO_TEQ);
+        tcg_gen_atomic_cmpxchg_i64(vc, vb, va, vc, ctx->mem_idx, MO_TEUQ);
         break;
     case 0x60:
         /* MASKLB */
@@ -981,15 +922,14 @@ static void cal_with_iregs_2(DisasContext *ctx, TCGv vc, TCGv va, TCGv vb,
 static void cal_with_imm_2(DisasContext *ctx, TCGv vc, TCGv va, int64_t disp,
                            uint8_t fn)
 {
-    TCGv_i64 t0 = tcg_const_i64(disp);
+    TCGv_i64 t0 = tcg_constant_i64(disp);
     cal_with_iregs_2(ctx, vc, va, t0, 0, fn);
-    tcg_temp_free_i64(t0);
 }
 
 static void cal_with_iregs_3(DisasContext *ctx, TCGv vd, TCGv va, TCGv vb,
                              TCGv vc, uint8_t fn)
 {
-    TCGv_i64 t0 = tcg_const_i64(0);
+    TCGv_i64 t0 = tcg_constant_i64(0);
     TCGv_i64 tmp;
     switch (fn) {
     case 0x0:
@@ -1021,28 +961,24 @@ static void cal_with_iregs_3(DisasContext *ctx, TCGv vd, TCGv va, TCGv vb,
         tmp = tcg_temp_new_i64();
         tcg_gen_andi_i64(tmp, va, 1);
         tcg_gen_movcond_i64(TCG_COND_EQ, vd, tmp, t0, vb, vc);
-        tcg_temp_free_i64(tmp);
         break;
     case 0x7:
         /* SELLBS */
         tmp = tcg_temp_new_i64();
         tcg_gen_andi_i64(tmp, va, 1);
         tcg_gen_movcond_i64(TCG_COND_NE, vd, tmp, t0, vb, vc);
-        tcg_temp_free_i64(tmp);
         break;
     default:
         ILLEGAL(fn);
         break;
     }
-    tcg_temp_free_i64(t0);
 }
 
 static void cal_with_imm_3(DisasContext *ctx, TCGv vd, TCGv va, int32_t disp,
                            TCGv vc, uint8_t fn)
 {
-    TCGv_i64 vb = tcg_const_i64(disp);
+    TCGv_i64 vb = tcg_constant_i64(disp);
     cal_with_iregs_3(ctx, vd, va, vb, vc, fn);
-    tcg_temp_free_i64(vb);
 }
 
 static DisasJumpType gen_bdirect(DisasContext *ctx, int ra, int32_t disp)
@@ -1084,15 +1020,12 @@ static DisasJumpType gen_bcond_internal(DisasContext *ctx, TCGCond cond,
 
         return DISAS_NORETURN;
     } else {
-        TCGv_i64 t = tcg_const_i64(0);
-        TCGv_i64 d = tcg_const_i64(dest);
-        TCGv_i64 p = tcg_const_i64(ctx->base.pc_next);
+        TCGv_i64 t = tcg_constant_i64(0);
+        TCGv_i64 d = tcg_constant_i64(dest);
+        TCGv_i64 p = tcg_constant_i64(ctx->base.pc_next);
 
         tcg_gen_movcond_i64(cond, cpu_pc, cmp, t, d, p);
 
-        tcg_temp_free_i64(t);
-        tcg_temp_free_i64(d);
-        tcg_temp_free_i64(p);
         return DISAS_PC_UPDATED;
     }
 }
@@ -1105,7 +1038,6 @@ static DisasJumpType gen_bcond(DisasContext *ctx, TCGCond cond, uint32_t ra,
 
     tcg_gen_andi_i64(tmp, load_gir(ctx, ra), mask);
     ret = gen_bcond_internal(ctx, cond, tmp, disp);
-    tcg_temp_free(tmp);
     return ret;
 }
 
@@ -1117,29 +1049,28 @@ static DisasJumpType gen_fbcond(DisasContext *ctx, TCGCond cond, int ra,
 
     gen_fold_mzero(cond, cmp_tmp, cpu_fr[ra]);
     ret = gen_bcond_internal(ctx, cond, cmp_tmp, disp);
-    tcg_temp_free(cmp_tmp);
     return ret;
 }
 
 #ifndef CONFIG_USER_ONLY
 static void gen_qemu_pri_ldw(TCGv t0, TCGv t1, int memidx)
 {
-    gen_helper_pri_ldw(t0, cpu_env, t1);
+    gen_helper_pri_ldw(t0, tcg_env, t1);
 }
 
 static void gen_qemu_pri_stw(TCGv t0, TCGv t1, int memidx)
 {
-    gen_helper_pri_stw(cpu_env, t0, t1);
+    gen_helper_pri_stw(tcg_env, t0, t1);
 }
 
 static void gen_qemu_pri_ldl(TCGv t0, TCGv t1, int memidx)
 {
-    gen_helper_pri_ldl(t0, cpu_env, t1);
+    gen_helper_pri_ldl(t0, tcg_env, t1);
 }
 
 static void gen_qemu_pri_stl(TCGv t0, TCGv t1, int memidx)
 {
-    gen_helper_pri_stl(cpu_env, t0, t1);
+    gen_helper_pri_stl(tcg_env, t0, t1);
 }
 #endif
 
@@ -1171,7 +1102,6 @@ static inline void gen_load_mem_simd(
     }
 
     tcg_gen_qemu_load(ra, addr, ctx->mem_idx);
-    tcg_temp_free(tmp);
 }
 
 static inline void gen_store_mem_simd(
@@ -1193,7 +1123,6 @@ static inline void gen_store_mem_simd(
         tcg_gen_andi_i64(addr, addr, mask);
     }
     tcg_gen_qemu_store(ra, addr, ctx->mem_idx);
-    tcg_temp_free(tmp);
 }
 
 static void gen_qemu_ldwe(int t0, TCGv t1, int memidx)
@@ -1207,7 +1136,6 @@ static void gen_qemu_ldwe(int t0, TCGv t1, int memidx)
     tcg_gen_mov_i64(cpu_fr[t0 + 64], cpu_fr[t0]);
     tcg_gen_mov_i64(cpu_fr[t0 + 96], cpu_fr[t0]);
 
-    tcg_temp_free(tmp);
 }
 
 static void gen_qemu_vlds(int t0, TCGv t1, int memidx)
@@ -1225,13 +1153,11 @@ static void gen_qemu_vlds(int t0, TCGv t1, int memidx)
         tcg_gen_addi_i64(t1, t1, 4);
     }
 
-    tcg_temp_free_i32(tmp32);
 }
 
 static void gen_qemu_ldse(int t0, TCGv t1, int memidx)
 {
     TCGv_i32 tmp32 = tcg_temp_new_i32();
-    TCGv tmp64 = tcg_temp_new();
 
     tcg_gen_qemu_ld_i32(tmp32, t1, memidx, MO_ALIGN_4 | MO_LEUL);
     gen_helper_memory_to_s(cpu_fr[t0], tmp32);
@@ -1239,13 +1165,11 @@ static void gen_qemu_ldse(int t0, TCGv t1, int memidx)
     tcg_gen_mov_i64(cpu_fr[t0 + 64], cpu_fr[t0]);
     tcg_gen_mov_i64(cpu_fr[t0 + 96], cpu_fr[t0]);
 
-    tcg_temp_free(tmp64);
-    tcg_temp_free_i32(tmp32);
 }
 
 static void gen_qemu_ldde(int t0, TCGv t1, int memidx)
 {
-    tcg_gen_qemu_ld_i64(cpu_fr[t0], t1, memidx, MO_ALIGN_4 | MO_TEQ);
+    tcg_gen_qemu_ld_i64(cpu_fr[t0], t1, memidx, MO_ALIGN_4 | MO_TEUQ);
     tcg_gen_mov_i64(cpu_fr[t0 + 32], cpu_fr[t0]);
     tcg_gen_mov_i64(cpu_fr[t0 + 64], cpu_fr[t0]);
     tcg_gen_mov_i64(cpu_fr[t0 + 96], cpu_fr[t0]);
@@ -1253,13 +1177,13 @@ static void gen_qemu_ldde(int t0, TCGv t1, int memidx)
 
 static void gen_qemu_vldd(int t0, TCGv t1, int memidx)
 {
-    tcg_gen_qemu_ld_i64(cpu_fr[t0], t1, memidx, MO_ALIGN_4 | MO_TEQ);
+    tcg_gen_qemu_ld_i64(cpu_fr[t0], t1, memidx, MO_ALIGN_4 | MO_TEUQ);
     tcg_gen_addi_i64(t1, t1, 8);
-    tcg_gen_qemu_ld_i64(cpu_fr[t0 + 32], t1, memidx, MO_TEQ);
+    tcg_gen_qemu_ld_i64(cpu_fr[t0 + 32], t1, memidx, MO_TEUQ);
     tcg_gen_addi_i64(t1, t1, 8);
-    tcg_gen_qemu_ld_i64(cpu_fr[t0 + 64], t1, memidx, MO_TEQ);
+    tcg_gen_qemu_ld_i64(cpu_fr[t0 + 64], t1, memidx, MO_TEUQ);
     tcg_gen_addi_i64(t1, t1, 8);
-    tcg_gen_qemu_ld_i64(cpu_fr[t0 + 96], t1, memidx, MO_TEQ);
+    tcg_gen_qemu_ld_i64(cpu_fr[t0 + 96], t1, memidx, MO_TEUQ);
 }
 
 static void gen_qemu_vsts(int t0, TCGv t1, int memidx)
@@ -1275,18 +1199,17 @@ static void gen_qemu_vsts(int t0, TCGv t1, int memidx)
         tcg_gen_qemu_st_i32(tmp, t1, memidx, MO_LEUL);
         tcg_gen_addi_i64(t1, t1, 4);
     }
-    tcg_temp_free_i32(tmp);
 }
 
 static void gen_qemu_vstd(int t0, TCGv t1, int memidx)
 {
-    tcg_gen_qemu_st_i64(cpu_fr[t0], t1, memidx, MO_ALIGN_4 | MO_TEQ);
+    tcg_gen_qemu_st_i64(cpu_fr[t0], t1, memidx, MO_ALIGN_4 | MO_TEUQ);
     tcg_gen_addi_i64(t1, t1, 8);
-    tcg_gen_qemu_st_i64(cpu_fr[t0 + 32], t1, memidx, MO_TEQ);
+    tcg_gen_qemu_st_i64(cpu_fr[t0 + 32], t1, memidx, MO_TEUQ);
     tcg_gen_addi_i64(t1, t1, 8);
-    tcg_gen_qemu_st_i64(cpu_fr[t0 + 64], t1, memidx, MO_TEQ);
+    tcg_gen_qemu_st_i64(cpu_fr[t0 + 64], t1, memidx, MO_TEUQ);
     tcg_gen_addi_i64(t1, t1, 8);
-    tcg_gen_qemu_st_i64(cpu_fr[t0 + 96], t1, memidx, MO_TEQ);
+    tcg_gen_qemu_st_i64(cpu_fr[t0 + 96], t1, memidx, MO_TEUQ);
 }
 
 static inline void gen_qemu_fsts(TCGv t0, TCGv t1, int flags)
@@ -1294,7 +1217,6 @@ static inline void gen_qemu_fsts(TCGv t0, TCGv t1, int flags)
     TCGv_i32 tmp = tcg_temp_new_i32();
     gen_helper_s_to_memory(tmp, t0);
     tcg_gen_qemu_st_i32(tmp, t1, flags, MO_LEUL);
-    tcg_temp_free_i32(tmp);
 }
 
 static inline void gen_qemu_flds(TCGv t0, TCGv t1, int flags)
@@ -1302,7 +1224,6 @@ static inline void gen_qemu_flds(TCGv t0, TCGv t1, int flags)
     TCGv_i32 tmp = tcg_temp_new_i32();
     tcg_gen_qemu_ld_i32(tmp, t1, flags, MO_LEUL);
     gen_helper_memory_to_s(t0, tmp);
-    tcg_temp_free_i32(tmp);
 }
 
 static TCGv gen_ieee_input(DisasContext *ctx, int reg, int is_cmp)
@@ -1317,7 +1238,7 @@ static TCGv gen_ieee_input(DisasContext *ctx, int reg, int is_cmp)
         /* In system mode, raise exceptions for denormals like real
            hardware.  In user mode, proceed as if the OS completion
            handler is handling the denormal as per spec.  */
-        gen_helper_ieee_input(cpu_env, val);
+        gen_helper_ieee_input(tcg_env, val);
 #endif
     }
     return val;
@@ -1326,9 +1247,8 @@ static TCGv gen_ieee_input(DisasContext *ctx, int reg, int is_cmp)
 static void gen_fp_exc_raise(int rc)
 {
 #ifndef CONFIG_USER_ONLY
-    TCGv_i32 reg = tcg_const_i32(rc + 32);
-    gen_helper_fp_exc_raise(cpu_env, reg);
-    tcg_temp_free_i32(reg);
+    TCGv_i32 reg = tcg_constant_i32(rc + 32);
+    gen_helper_fp_exc_raise(tcg_env, reg);
 #endif
 }
 
@@ -1340,7 +1260,7 @@ static void gen_ieee_arith2(DisasContext *ctx,
 
     va = gen_ieee_input(ctx, ra, 0);
     vc = cpu_fr[rc];
-    helper(vc, cpu_env, va);
+    helper(vc, tcg_env, va);
 
     gen_fp_exc_raise(rc);
 }
@@ -1354,7 +1274,7 @@ static void gen_ieee_arith3(DisasContext *ctx,
     va = gen_ieee_input(ctx, ra, 0);
     vb = gen_ieee_input(ctx, rb, 0);
     vc = cpu_fr[rc];
-    helper(vc, cpu_env, va, vb);
+    helper(vc, tcg_env, va, vb);
 
     gen_fp_exc_raise(rc);
 }
@@ -1389,7 +1309,7 @@ static void gen_ieee_compare(DisasContext *ctx,
     va = gen_ieee_input(ctx, ra, 1);
     vb = gen_ieee_input(ctx, rb, 1);
     vc = cpu_fr[rc];
-    helper(vc, cpu_env, va, vb);
+    helper(vc, tcg_env, va, vb);
 
     gen_fp_exc_raise(rc);
 }
@@ -1410,8 +1330,7 @@ static void gen_fcvtdl(int rb, int rc, uint64_t round_mode)
     TCGv tmp64;
     tmp64 = tcg_temp_new_i64();
     tcg_gen_movi_i64(tmp64, round_mode);
-    gen_helper_fcvtdl(cpu_fr[rc], cpu_env, cpu_fr[rb], tmp64);
-    tcg_temp_free(tmp64);
+    gen_helper_fcvtdl(cpu_fr[rc], tcg_env, cpu_fr[rb], tmp64);
     gen_fp_exc_raise(rc);
 }
 
@@ -1422,8 +1341,7 @@ static void gen_transformat(int rb, int rc,
     TCGv tmp64;
     tmp64 = tcg_temp_new_i64();
     tcg_gen_movi_i64(tmp64, round_mode);
-    helper(cpu_fr[rc], cpu_env, cpu_fr[rb], tmp64);
-    tcg_temp_free(tmp64);
+    helper(cpu_fr[rc], tcg_env, cpu_fr[rb], tmp64);
     gen_fp_exc_raise(rc);
 }
 
@@ -1467,11 +1385,11 @@ static void cal_with_fregs_2(DisasContext *ctx, uint8_t rc, uint8_t ra,
         break;
     case 0x08:
         /* FSQRTS */
-        gen_helper_fsqrts(cpu_fr[rc], cpu_env, cpu_fr[rb]);
+        gen_helper_fsqrts(cpu_fr[rc], tcg_env, cpu_fr[rb]);
         break;
     case 0x09:
         /* FSQRTD */
-        gen_helper_fsqrt(cpu_fr[rc], cpu_env, cpu_fr[rb]);
+        gen_helper_fsqrt(cpu_fr[rc], tcg_env, cpu_fr[rb]);
         break;
     case 0x10:
         /* FCMPEQ */
@@ -1491,11 +1409,11 @@ static void cal_with_fregs_2(DisasContext *ctx, uint8_t rc, uint8_t ra,
         break;
     case 0x20:
         /* FCVTSD */
-        gen_helper_fcvtsd(cpu_fr[rc], cpu_env, cpu_fr[rb]);
+        gen_helper_fcvtsd(cpu_fr[rc], tcg_env, cpu_fr[rb]);
         break;
     case 0x21:
         /* FCVTDS */
-        gen_helper_fcvtds(cpu_fr[rc], cpu_env, cpu_fr[rb]);
+        gen_helper_fcvtds(cpu_fr[rc], tcg_env, cpu_fr[rb]);
         break;
     case 0x22:
         /* FCVTDL_G */
@@ -1515,24 +1433,24 @@ static void cal_with_fregs_2(DisasContext *ctx, uint8_t rc, uint8_t ra,
         break;
     case 0x27:
         /* FCVTDL */
-        gen_helper_fcvtdl_dyn(cpu_fr[rc], cpu_env, cpu_fr[rb]);
+        gen_helper_fcvtdl_dyn(cpu_fr[rc], tcg_env, cpu_fr[rb]);
         break;
     case 0x28:
         /* FCVTWL */
-        gen_helper_fcvtwl(cpu_fr[rc], cpu_env, cpu_fr[rb]);
+        gen_helper_fcvtwl(cpu_fr[rc], tcg_env, cpu_fr[rb]);
         tcg_gen_ext32s_i64(cpu_fr[rc], cpu_fr[rc]);
         break;
     case 0x29:
         /* FCVTLW */
-        gen_helper_fcvtlw(cpu_fr[rc], cpu_env, cpu_fr[rb]);
+        gen_helper_fcvtlw(cpu_fr[rc], tcg_env, cpu_fr[rb]);
         break;
     case 0x2d:
         /* FCVTLS */
-        gen_helper_fcvtls(cpu_fr[rc], cpu_env, cpu_fr[rb]);
+        gen_helper_fcvtls(cpu_fr[rc], tcg_env, cpu_fr[rb]);
         break;
     case 0x2f:
         /* FCVTLD */
-        gen_helper_fcvtld(cpu_fr[rc], cpu_env, cpu_fr[rb]);
+        gen_helper_fcvtld(cpu_fr[rc], tcg_env, cpu_fr[rb]);
         break;
     case 0x30:
         /* FCPYS */
@@ -1541,7 +1459,6 @@ static void cal_with_fregs_2(DisasContext *ctx, uint8_t rc, uint8_t ra,
         tcg_gen_shli_i64(tmp64, tmp64, 63);
         tcg_gen_andi_i64(cpu_fr[rc], cpu_fr[rb], 0x7fffffffffffffffUL);
         tcg_gen_or_i64(cpu_fr[rc], tmp64, cpu_fr[rc]);
-        tcg_temp_free(tmp64);
         break;
     case 0x31:
         /* FCPYSE */
@@ -1550,7 +1467,6 @@ static void cal_with_fregs_2(DisasContext *ctx, uint8_t rc, uint8_t ra,
         tcg_gen_shli_i64(tmp64, tmp64, 52);
         tcg_gen_andi_i64(cpu_fr[rc], cpu_fr[rb], 0x000fffffffffffffUL);
         tcg_gen_or_i64(cpu_fr[rc], tmp64, cpu_fr[rc]);
-        tcg_temp_free(tmp64);
         break;
     case 0x32:
         /* FCPYSN */
@@ -1560,7 +1476,6 @@ static void cal_with_fregs_2(DisasContext *ctx, uint8_t rc, uint8_t ra,
         tcg_gen_shli_i64(tmp64, tmp64, 63);
         tcg_gen_andi_i64(cpu_fr[rc], cpu_fr[rb], 0x7fffffffffffffffUL);
         tcg_gen_or_i64(cpu_fr[rc], tmp64, cpu_fr[rc]);
-        tcg_temp_free(tmp64);
         break;
     case 0x40:
         /* IFMOVS */
@@ -1571,8 +1486,6 @@ static void cal_with_fregs_2(DisasContext *ctx, uint8_t rc, uint8_t ra,
         gen_helper_memory_to_s(tmp64, tmp32);
         tcg_gen_mov_i64(cpu_fr[rc], tmp64);
         tcg_gen_movi_i64(tmp64, rc);
-        tcg_temp_free(tmp64);
-        tcg_temp_free_i32(tmp32);
         break;
     case 0x41:
         /* IFMOVD */
@@ -1580,35 +1493,31 @@ static void cal_with_fregs_2(DisasContext *ctx, uint8_t rc, uint8_t ra,
         break;
     case 0x50:
         /* RFPCR */
-        gen_helper_load_fpcr(cpu_fr[ra], cpu_env);
+        gen_helper_load_fpcr(cpu_fr[ra], tcg_env);
         break;
     case 0x51:
         /* WFPCR */
-        gen_helper_store_fpcr(cpu_env, cpu_fr[ra]);
+        gen_helper_store_fpcr(tcg_env, cpu_fr[ra]);
         break;
     case 0x54:
         /* SETFPEC0 */
-        tmp64 = tcg_const_i64(0);
-        gen_helper_setfpcrx(cpu_env, tmp64);
-        tcg_temp_free(tmp64);
+        tmp64 = tcg_constant_i64(0);
+        gen_helper_setfpcrx(tcg_env, tmp64);
         break;
     case 0x55:
         /* SETFPEC1 */
-        tmp64 = tcg_const_i64(1);
-        gen_helper_setfpcrx(cpu_env, tmp64);
-        tcg_temp_free(tmp64);
+        tmp64 = tcg_constant_i64(1);
+        gen_helper_setfpcrx(tcg_env, tmp64);
         break;
     case 0x56:
         /* SETFPEC2 */
-        tmp64 = tcg_const_i64(2);
-        gen_helper_setfpcrx(cpu_env, tmp64);
-        tcg_temp_free(tmp64);
+        tmp64 = tcg_constant_i64(2);
+        gen_helper_setfpcrx(tcg_env, tmp64);
         break;
     case 0x57:
         /* SETFPEC3 */
-        tmp64 = tcg_const_i64(3);
-        gen_helper_setfpcrx(cpu_env, tmp64);
-        tcg_temp_free(tmp64);
+        tmp64 = tcg_constant_i64(3);
+        gen_helper_setfpcrx(tcg_env, tmp64);
         break;
     case 0x58:
         /* TODO:FRECS */
@@ -1682,7 +1591,7 @@ static void cal_with_fregs_2(DisasContext *ctx, uint8_t rc, uint8_t ra,
 static void cal_with_fregs_4(DisasContext *ctx, uint8_t rd, uint8_t ra,
                              uint8_t rb, uint8_t rc, uint8_t fn)
 {
-    TCGv zero = tcg_const_i64(0);
+    TCGv zero = tcg_constant_i64(0);
     TCGv va, vb, vc, vd, tmp64;
 
     va = cpu_fr[ra];
@@ -1693,84 +1602,77 @@ static void cal_with_fregs_4(DisasContext *ctx, uint8_t rd, uint8_t ra,
     switch (fn) {
     case 0x00:
         /* FMAS */
-        gen_helper_fmas(vd, cpu_env, va, vb, vc);
+        gen_helper_fmas(vd, tcg_env, va, vb, vc);
         break;
     case 0x01:
         /* FMAD */
-        gen_helper_fmad(vd, cpu_env, va, vb, vc);
+        gen_helper_fmad(vd, tcg_env, va, vb, vc);
         break;
     case 0x02:
         /* FMSS */
-        gen_helper_fmss(vd, cpu_env, va, vb, vc);
+        gen_helper_fmss(vd, tcg_env, va, vb, vc);
         break;
     case 0x03:
         /* FMSD */
-        gen_helper_fmsd(vd, cpu_env, va, vb, vc);
+        gen_helper_fmsd(vd, tcg_env, va, vb, vc);
         break;
     case 0x04:
         /* FNMAS */
-        gen_helper_fnmas(vd, cpu_env, va, vb, vc);
+        gen_helper_fnmas(vd, tcg_env, va, vb, vc);
         break;
     case 0x05:
         /* FNMAD */
-        gen_helper_fnmad(vd, cpu_env, va, vb, vc);
+        gen_helper_fnmad(vd, tcg_env, va, vb, vc);
         break;
     case 0x06:
         /* FNMSS */
-        gen_helper_fnmss(vd, cpu_env, va, vb, vc);
+        gen_helper_fnmss(vd, tcg_env, va, vb, vc);
         break;
     case 0x07:
         /* FNMSD */
-        gen_helper_fnmsd(vd, cpu_env, va, vb, vc);
+        gen_helper_fnmsd(vd, tcg_env, va, vb, vc);
         break;
     case 0x10:
         /* FSELEQ */
         tmp64 = tcg_temp_new();
-        gen_helper_fcmpeq(tmp64, cpu_env, va, zero);
+        gen_helper_fcmpeq(tmp64, tcg_env, va, zero);
         tcg_gen_movcond_i64(TCG_COND_EQ, vd, tmp64, zero, vc, vb);
-        tcg_temp_free(tmp64);
         break;
     case 0x11:
         /* FSELNE */
         tmp64 = tcg_temp_new();
-        gen_helper_fcmpeq(tmp64, cpu_env, va, zero);
+        gen_helper_fcmpeq(tmp64, tcg_env, va, zero);
         tcg_gen_movcond_i64(TCG_COND_EQ, vd, tmp64, zero, vb, vc);
-        tcg_temp_free(tmp64);
         break;
     case 0x12:
         /* FSELLT */
         tmp64 = tcg_temp_new();
-        gen_helper_fcmplt(tmp64, cpu_env, va, zero);
+        gen_helper_fcmplt(tmp64, tcg_env, va, zero);
         tcg_gen_movcond_i64(TCG_COND_EQ, vd, tmp64, zero, vc, vb);
-        tcg_temp_free(tmp64);
         break;
     case 0x13:
         /* FSELLE */
         tmp64 = tcg_temp_new();
-        gen_helper_fcmple(tmp64, cpu_env, va, zero);
+        gen_helper_fcmple(tmp64, tcg_env, va, zero);
         tcg_gen_movcond_i64(TCG_COND_EQ, vd, tmp64, zero, vc, vb);
-        tcg_temp_free(tmp64);
         break;
     case 0x14:
         /* FSELGT */
         tmp64 = tcg_temp_new();
-        gen_helper_fcmpgt(tmp64, cpu_env, va, zero);
+        gen_helper_fcmpgt(tmp64, tcg_env, va, zero);
         tcg_gen_movcond_i64(TCG_COND_NE, vd, tmp64, zero, vb, vc);
-        tcg_temp_free(tmp64);
         break;
     case 0x15:
         /* FSELGE */
         tmp64 = tcg_temp_new();
-        gen_helper_fcmpge(tmp64, cpu_env, va, zero);
+        gen_helper_fcmpge(tmp64, tcg_env, va, zero);
         tcg_gen_movcond_i64(TCG_COND_NE, vd, tmp64, zero, vb, vc);
-        tcg_temp_free(tmp64);
         break;
     default:
         fprintf(stderr, "Illegal insn func[%x]\n", fn);
         gen_invalid(ctx);
         break;
     }
-    tcg_temp_free(zero);
 }
 static inline void gen_qemu_lldw(TCGv t0, TCGv t1, int flags)
 {
@@ -1783,7 +1685,7 @@ static inline void gen_qemu_lldw(TCGv t0, TCGv t1, int flags)
 
 static inline void gen_qemu_lldl(TCGv t0, TCGv t1, int flags)
 {
-    tcg_gen_qemu_ld_i64(t0, t1, flags, MO_LEQ);
+    tcg_gen_qemu_ld_i64(t0, t1, flags, MO_LEUQ);
     tcg_gen_mov_i64(cpu_lock_addr, t1);
 #ifdef SW64_FIXLOCK
     tcg_gen_mov_i64(cpu_lock_value, t0);
@@ -1804,7 +1706,6 @@ static DisasJumpType gen_store_conditional(DisasContext *ctx, int ra, int rb,
     lab_fail = gen_new_label();
     lab_done = gen_new_label();
     tcg_gen_brcond_i64(TCG_COND_NE, addr, cpu_lock_addr, lab_fail);
-    tcg_temp_free_i64(addr);
     if (test_feature(ctx->env, SW64_FEATURE_CORE3))
         tcg_gen_brcondi_i64(TCG_COND_NE, cpu_lock_flag, 0x1, lab_fail);
 #ifdef SW64_FIXLOCK
@@ -1812,7 +1713,6 @@ static DisasJumpType gen_store_conditional(DisasContext *ctx, int ra, int rb,
     tcg_gen_atomic_cmpxchg_i64(val, cpu_lock_addr, cpu_lock_value,
                                load_gir(ctx, ra), mem_idx, op);
     tcg_gen_setcond_i64(TCG_COND_EQ, cpu_lock_success, val, cpu_lock_value);
-    tcg_temp_free_i64(val);
 #else
     tcg_gen_qemu_st_i64(load_gir(ctx, ra), addr, mem_idx, op);
 #endif
@@ -1844,12 +1744,12 @@ static DisasJumpType gen_sys_call(DisasContext *ctx, int syscode)
 #ifdef CONFIG_USER_ONLY
         case 0x9E:
             /* RDUNIQUE */
-            tcg_gen_ld_i64(ctx->ir[IDX_V0], cpu_env,
+            tcg_gen_ld_i64(ctx->ir[IDX_V0], tcg_env,
                            offsetof(CPUSW64State, unique));
             break;
         case 0x9F:
             /* WRUNIQUE */
-            tcg_gen_st_i64(ctx->ir[IDX_A0], cpu_env,
+            tcg_gen_st_i64(ctx->ir[IDX_A0], tcg_env,
                            offsetof(CPUSW64State, unique));
             break;
 #endif
@@ -1869,16 +1769,14 @@ do_sys_call:
 
 static void read_csr(int idx, TCGv va)
 {
-    TCGv_i64 tmp = tcg_const_i64(idx);
-    gen_helper_read_csr(va, cpu_env, tmp);
-    tcg_temp_free_i64(tmp);
+    TCGv_i64 tmp = tcg_constant_i64(idx);
+    gen_helper_read_csr(va, tcg_env, tmp);
 }
 
 static void write_csr(int idx, TCGv va, CPUSW64State *env)
 {
-    TCGv_i64 tmp = tcg_const_i64(idx);
-    gen_helper_write_csr(cpu_env, tmp, va);
-    tcg_temp_free_i64(tmp);
+    TCGv_i64 tmp = tcg_constant_i64(idx);
+    gen_helper_write_csr(tcg_env, tmp, va);
 }
 
 static inline void ldx_set(DisasContext *ctx, int ra, int rb, int32_t disp12,
@@ -1894,7 +1792,7 @@ static inline void ldx_set(DisasContext *ctx, int ra, int rb, int32_t disp12,
     }
 
     tmp = tcg_temp_new();
-    t1 = tcg_const_i64(1);
+    t1 = tcg_constant_i64(1);
     addr = load_gir(ctx, rb);
 
     tcg_gen_addi_i64(tmp, addr, disp12);
@@ -1904,11 +1802,9 @@ static inline void ldx_set(DisasContext *ctx, int ra, int rb, int32_t disp12,
     if (bype == 0) {
         tcg_gen_atomic_xchg_i64(va, addr, t1, ctx->mem_idx, MO_TESL);
     } else {
-        tcg_gen_atomic_xchg_i64(va, addr, t1, ctx->mem_idx, MO_TEQ);
+        tcg_gen_atomic_xchg_i64(va, addr, t1, ctx->mem_idx, MO_TEUQ);
     }
 
-    tcg_temp_free(tmp);
-    tcg_temp_free(t1);
 }
 
 static inline void ldx_xxx(DisasContext *ctx, int ra, int rb, int32_t disp12,
@@ -1924,7 +1820,7 @@ static inline void ldx_xxx(DisasContext *ctx, int ra, int rb, int32_t disp12,
     }
 
     tmp = tcg_temp_new();
-    t = tcg_const_i64(val);
+    t = tcg_constant_i64(val);
     addr = load_gir(ctx, rb);
 
     tcg_gen_addi_i64(tmp, addr, disp12);
@@ -1934,11 +1830,9 @@ static inline void ldx_xxx(DisasContext *ctx, int ra, int rb, int32_t disp12,
     if (bype == 0) {
         tcg_gen_atomic_fetch_add_i64(va, addr, t, ctx->mem_idx, MO_TESL);
     } else {
-        tcg_gen_atomic_fetch_add_i64(va, addr, t, ctx->mem_idx, MO_TEQ);
+        tcg_gen_atomic_fetch_add_i64(va, addr, t, ctx->mem_idx, MO_TEUQ);
     }
 
-    tcg_temp_free(tmp);
-    tcg_temp_free(t);
 }
 
 static void tcg_gen_srlow_i64(int ra, int rc, int rb)
@@ -1946,18 +1840,15 @@ static void tcg_gen_srlow_i64(int ra, int rc, int rb)
     TCGv va, vb, vc;
     TCGv shift;
 
-    va = tcg_const_i64(ra);
-    vc = tcg_const_i64(rc);
+    va = tcg_constant_i64(ra);
+    vc = tcg_constant_i64(rc);
     shift = tcg_temp_new();
     vb = cpu_fr[rb];
     tcg_gen_shri_i64(shift, vb, 29);
     tcg_gen_andi_i64(shift, shift, 0xff);
 
-    gen_helper_srlow(cpu_env, va, vc, shift);
+    gen_helper_srlow(tcg_env, va, vc, shift);
 
-    tcg_temp_free(vc);
-    tcg_temp_free(va);
-    tcg_temp_free(shift);
 }
 
 static void tcg_gen_srlowi_i64(int ra, int rc, int disp8)
@@ -1965,17 +1856,14 @@ static void tcg_gen_srlowi_i64(int ra, int rc, int disp8)
     TCGv va, vc;
     TCGv shift;
 
-    va = tcg_const_i64(ra);
-    vc = tcg_const_i64(rc);
+    va = tcg_constant_i64(ra);
+    vc = tcg_constant_i64(rc);
     shift = tcg_temp_new();
     tcg_gen_movi_i64(shift, disp8);
     tcg_gen_andi_i64(shift, shift, 0xff);
 
-    gen_helper_srlow(cpu_env, va, vc, shift);
+    gen_helper_srlow(tcg_env, va, vc, shift);
 
-    tcg_temp_free(vc);
-    tcg_temp_free(va);
-    tcg_temp_free(shift);
 }
 
 static void tcg_gen_sllow_i64(int ra, int rc, int rb)
@@ -1983,18 +1871,15 @@ static void tcg_gen_sllow_i64(int ra, int rc, int rb)
     TCGv va, vb, vc;
     TCGv shift;
 
-    va = tcg_const_i64(ra);
-    vc = tcg_const_i64(rc);
+    va = tcg_constant_i64(ra);
+    vc = tcg_constant_i64(rc);
     shift = tcg_temp_new();
     vb = cpu_fr[rb];
     tcg_gen_shri_i64(shift, vb, 29);
     tcg_gen_andi_i64(shift, shift, 0xff);
 
-    gen_helper_sllow(cpu_env, va, vc, shift);
+    gen_helper_sllow(tcg_env, va, vc, shift);
 
-    tcg_temp_free(vc);
-    tcg_temp_free(va);
-    tcg_temp_free(shift);
 }
 
 static void tcg_gen_sllowi_i64(int ra, int rc, int disp8)
@@ -2002,17 +1887,14 @@ static void tcg_gen_sllowi_i64(int ra, int rc, int disp8)
     TCGv va, vc;
     TCGv shift;
 
-    va = tcg_const_i64(ra);
-    vc = tcg_const_i64(rc);
+    va = tcg_constant_i64(ra);
+    vc = tcg_constant_i64(rc);
     shift = tcg_temp_new();
     tcg_gen_movi_i64(shift, disp8);
     tcg_gen_andi_i64(shift, shift, 0xff);
 
-    gen_helper_sllow(cpu_env, va, vc, shift);
+    gen_helper_sllow(tcg_env, va, vc, shift);
 
-    tcg_temp_free(vc);
-    tcg_temp_free(va);
-    tcg_temp_free(shift);
 }
 
 static void tcg_gen_sraow_i64(int ra, int rc, int rb)
@@ -2020,18 +1902,15 @@ static void tcg_gen_sraow_i64(int ra, int rc, int rb)
     TCGv va, vb, vc;
     TCGv shift;
 
-    va = tcg_const_i64(ra);
-    vc = tcg_const_i64(rc);
+    va = tcg_constant_i64(ra);
+    vc = tcg_constant_i64(rc);
     shift = tcg_temp_new();
     vb = cpu_fr[rb];
     tcg_gen_shri_i64(shift, vb, 29);
     tcg_gen_andi_i64(shift, shift, 0xff);
 
-    gen_helper_sraow(cpu_env, va, vc, shift);
+    gen_helper_sraow(tcg_env, va, vc, shift);
 
-    tcg_temp_free(vc);
-    tcg_temp_free(va);
-    tcg_temp_free(shift);
 }
 
 static void tcg_gen_sraowi_i64(int ra, int rc, int disp8)
@@ -2039,17 +1918,14 @@ static void tcg_gen_sraowi_i64(int ra, int rc, int disp8)
     TCGv va, vc;
     TCGv shift;
 
-    va = tcg_const_i64(ra);
-    vc = tcg_const_i64(rc);
+    va = tcg_constant_i64(ra);
+    vc = tcg_constant_i64(rc);
     shift = tcg_temp_new();
     tcg_gen_movi_i64(shift, disp8);
     tcg_gen_andi_i64(shift, shift, 0xff);
 
-    gen_helper_sraow(cpu_env, va, vc, shift);
+    gen_helper_sraow(tcg_env, va, vc, shift);
 
-    tcg_temp_free(vc);
-    tcg_temp_free(va);
-    tcg_temp_free(shift);
 }
 
 static void gen_qemu_vstw_uh(int t0, TCGv t1, int memidx)
@@ -2104,18 +1980,6 @@ static void gen_qemu_vstw_uh(int t0, TCGv t1, int memidx)
         tcg_gen_addi_i64(addr_end, addr_end, 4);
     }
 
-    tcg_temp_free(ti);
-    tcg_temp_free(addr_start);
-    tcg_temp_free(addr_end);
-    tcg_temp_free(byte4_len);
-    tcg_temp_free(tmp[0]);
-    tcg_temp_free(tmp[1]);
-    tcg_temp_free(tmp[2]);
-    tcg_temp_free(tmp[3]);
-    tcg_temp_free(tmp[4]);
-    tcg_temp_free(tmp[5]);
-    tcg_temp_free(tmp[6]);
-    tcg_temp_free(tmp[7]);
 }
 
 static void gen_qemu_vstw_ul(int t0, TCGv t1, int memidx)
@@ -2169,18 +2033,6 @@ static void gen_qemu_vstw_ul(int t0, TCGv t1, int memidx)
         tcg_gen_qemu_st_i64(tmp[i], t1, memidx, MO_TEUL);
     }
 
-    tcg_temp_free(ti);
-    tcg_temp_free(addr_start);
-    tcg_temp_free(addr_end);
-    tcg_temp_free(byte4_len);
-    tcg_temp_free(tmp[0]);
-    tcg_temp_free(tmp[1]);
-    tcg_temp_free(tmp[2]);
-    tcg_temp_free(tmp[3]);
-    tcg_temp_free(tmp[4]);
-    tcg_temp_free(tmp[5]);
-    tcg_temp_free(tmp[6]);
-    tcg_temp_free(tmp[7]);
 }
 
 static void gen_qemu_vsts_uh(int t0, TCGv t1, int memidx)
@@ -2231,15 +2083,6 @@ static void gen_qemu_vsts_uh(int t0, TCGv t1, int memidx)
         tcg_gen_addi_i64(addr_end, addr_end, 4);
     }
 
-    tcg_temp_free(ti);
-    tcg_temp_free(ftmp);
-    tcg_temp_free(addr_start);
-    tcg_temp_free(addr_end);
-    tcg_temp_free(byte4_len);
-    tcg_temp_free(tmp[0]);
-    tcg_temp_free(tmp[1]);
-    tcg_temp_free(tmp[2]);
-    tcg_temp_free(tmp[3]);
 }
 
 static void gen_qemu_vsts_ul(int t0, TCGv t1, int memidx)
@@ -2290,15 +2133,6 @@ static void gen_qemu_vsts_ul(int t0, TCGv t1, int memidx)
         tcg_gen_qemu_st_i64(tmp[i], t1, memidx, MO_TEUL);
     }
 
-    tcg_temp_free(ti);
-    tcg_temp_free(addr_start);
-    tcg_temp_free(addr_end);
-    tcg_temp_free(byte4_len);
-    tcg_temp_free(ftmp);
-    tcg_temp_free(tmp[0]);
-    tcg_temp_free(tmp[1]);
-    tcg_temp_free(tmp[2]);
-    tcg_temp_free(tmp[3]);
 }
 
 static void gen_qemu_vstd_uh(int t0, TCGv t1, int memidx)
@@ -2325,7 +2159,7 @@ static void gen_qemu_vstd_uh(int t0, TCGv t1, int memidx)
     tcg_gen_mov_i64(addr_end, t1);
     for (i = 3; i >= 0; i--) {
         tcg_gen_movcond_i64(TCG_COND_GEU, t1, t1, addr_start, t1, addr_start);
-        tcg_gen_qemu_ld_i64(tmp[i], t1, memidx, MO_TEQ);
+        tcg_gen_qemu_ld_i64(tmp[i], t1, memidx, MO_TEUQ);
         tcg_gen_subi_i64(t1, t1, 8);
     }
     tcg_gen_subfi_i64(byte8_len, 4, byte8_len);
@@ -2338,18 +2172,10 @@ static void gen_qemu_vstd_uh(int t0, TCGv t1, int memidx)
     tcg_gen_subi_i64(addr_end, addr_end, 32);
     for (i = 0; i < 4; i++) {
         tcg_gen_movcond_i64(TCG_COND_GEU, t1, addr_end, addr_start, addr_end, addr_start);
-        tcg_gen_qemu_st_i64(tmp[i], t1, memidx, MO_TEQ);
+        tcg_gen_qemu_st_i64(tmp[i], t1, memidx, MO_TEUQ);
         tcg_gen_addi_i64(addr_end, addr_end, 8);
     }
 
-    tcg_temp_free(ti);
-    tcg_temp_free(addr_start);
-    tcg_temp_free(addr_end);
-    tcg_temp_free(byte8_len);
-    tcg_temp_free(tmp[0]);
-    tcg_temp_free(tmp[1]);
-    tcg_temp_free(tmp[2]);
-    tcg_temp_free(tmp[3]);
 }
 
 static void gen_qemu_vstd_ul(int t0, TCGv t1, int memidx)
@@ -2376,7 +2202,7 @@ static void gen_qemu_vstd_ul(int t0, TCGv t1, int memidx)
     tcg_gen_addi_i64(addr_end, addr_start, 24);
     for (i = 0; i < 4; i++) {
         tcg_gen_movcond_i64(TCG_COND_LEU, t1, t1, addr_end, t1, addr_end);
-        tcg_gen_qemu_ld_i64(tmp[i], t1, memidx, MO_TEQ);
+        tcg_gen_qemu_ld_i64(tmp[i], t1, memidx, MO_TEUQ);
         tcg_gen_addi_i64(t1, t1, 8);
     }
     tcg_gen_subfi_i64(byte8_len, 4, byte8_len);
@@ -2390,17 +2216,9 @@ static void gen_qemu_vstd_ul(int t0, TCGv t1, int memidx)
     for (i = 3; i >= 0; i--) {
         tcg_gen_subi_i64(addr_start, addr_start, 8);
         tcg_gen_movcond_i64(TCG_COND_LEU, t1, addr_start, addr_end, addr_start, addr_end);
-        tcg_gen_qemu_st_i64(tmp[i], t1, memidx, MO_TEQ);
+        tcg_gen_qemu_st_i64(tmp[i], t1, memidx, MO_TEUQ);
     }
 
-    tcg_temp_free(ti);
-    tcg_temp_free(addr_start);
-    tcg_temp_free(addr_end);
-    tcg_temp_free(byte8_len);
-    tcg_temp_free(tmp[0]);
-    tcg_temp_free(tmp[1]);
-    tcg_temp_free(tmp[2]);
-    tcg_temp_free(tmp[3]);
 }
 
 static void tcg_gen_vcpys_i64(int ra, int rb, int rc)
@@ -2413,7 +2231,6 @@ static void tcg_gen_vcpys_i64(int ra, int rb, int rc)
         tcg_gen_andi_i64(cpu_fr[rc + i], cpu_fr[rb + i], 0x7fffffffffffffffUL);
         tcg_gen_or_i64(cpu_fr[rc + i], tmp64, cpu_fr[rc + i]);
     }
-    tcg_temp_free(tmp64);
 }
 
 static void tcg_gen_vcpyse_i64(int ra, int rb, int rc)
@@ -2428,7 +2245,6 @@ static void tcg_gen_vcpyse_i64(int ra, int rb, int rc)
         tcg_gen_andi_i64(cpu_fr[rc + i], cpu_fr[rb + i], 0x000fffffffffffffUL);
         tcg_gen_or_i64(cpu_fr[rc + i], tmp64, cpu_fr[rc + i]);
     }
-    tcg_temp_free(tmp64);
 }
 
 static void tcg_gen_vcpysn_i64(int ra, int rb, int rc)
@@ -2442,7 +2258,6 @@ static void tcg_gen_vcpysn_i64(int ra, int rb, int rc)
         tcg_gen_andi_i64(cpu_fr[rc + i], cpu_fr[rb + i], 0x7fffffffffffffffUL);
         tcg_gen_or_i64(cpu_fr[rc + i], tmp64, cpu_fr[rc + i]);
     }
-    tcg_temp_free(tmp64);
 }
 
 static void tcg_gen_vlogzz_i64(DisasContext *ctx, int opc, int ra, int rb,
@@ -2450,15 +2265,12 @@ static void tcg_gen_vlogzz_i64(DisasContext *ctx, int opc, int ra, int rb,
 {
     TCGv zz;
     TCGv args, vd;
-    zz = tcg_const_i64(((opc & 0x3) << 6) | fn6);
-    args = tcg_const_i64((ra << 16) | (rb << 8) | rc);
-    vd = tcg_const_i64(rd);
+    zz = tcg_constant_i64(((opc & 0x3) << 6) | fn6);
+    args = tcg_constant_i64((ra << 16) | (rb << 8) | rc);
+    vd = tcg_constant_i64(rd);
 
-    gen_helper_vlogzz(cpu_env, args, vd, zz);
+    gen_helper_vlogzz(tcg_env, args, vd, zz);
 
-    tcg_temp_free(vd);
-    tcg_temp_free(args);
-    tcg_temp_free(zz);
 }
 
 static void gen_qemu_vcmpxxw_i64(TCGCond cond, int ra, int rb, int rc)
@@ -2495,10 +2307,6 @@ static void gen_qemu_vcmpxxw_i64(TCGCond cond, int ra, int rb, int rc)
         tcg_gen_shli_i64(vc, vc, 32);
         tcg_gen_or_i64(cpu_fr[rc + i], tmp64, vc);
     }
-    tcg_temp_free(va);
-    tcg_temp_free(vb);
-    tcg_temp_free(vc);
-    tcg_temp_free(tmp64);
 }
 
 static void gen_qemu_vcmpxxwi_i64(TCGCond cond, int ra, int rb, int rc)
@@ -2507,7 +2315,7 @@ static void gen_qemu_vcmpxxwi_i64(TCGCond cond, int ra, int rb, int rc)
     int i;
 
     va = tcg_temp_new();
-    vb = tcg_const_i64(rb);
+    vb = tcg_constant_i64(rb);
     vc = tcg_temp_new();
     tmp64 = tcg_temp_new();
 
@@ -2530,10 +2338,6 @@ static void gen_qemu_vcmpxxwi_i64(TCGCond cond, int ra, int rb, int rc)
         tcg_gen_shli_i64(vc, vc, 32);
         tcg_gen_or_i64(cpu_fr[rc + i], tmp64, vc);
     }
-    tcg_temp_free(va);
-    tcg_temp_free(vb);
-    tcg_temp_free(vc);
-    tcg_temp_free(tmp64);
 }
 
 static void gen_qemu_vselxxw(TCGCond cond, int ra, int rb, int rc, int rd,
@@ -2541,7 +2345,7 @@ static void gen_qemu_vselxxw(TCGCond cond, int ra, int rb, int rc, int rd,
 {
     int i;
 
-    TCGv t0 = tcg_const_i64(0);
+    TCGv t0 = tcg_constant_i64(0);
     TCGv tmpa = tcg_temp_new();
     TCGv tmpb = tcg_temp_new();
     TCGv tmpc = tcg_temp_new();
@@ -2563,11 +2367,6 @@ static void gen_qemu_vselxxw(TCGCond cond, int ra, int rb, int rc, int rd,
         tcg_gen_or_i64(cpu_fr[rd + i], cpu_fr[rd + i], tmpd);
     }
 
-    tcg_temp_free(t0);
-    tcg_temp_free(tmpa);
-    tcg_temp_free(tmpb);
-    tcg_temp_free(tmpc);
-    tcg_temp_free(tmpd);
 }
 
 static void gen_qemu_vselxxwi(TCGCond cond, int ra, int rb, int disp8, int rd,
@@ -2575,7 +2374,7 @@ static void gen_qemu_vselxxwi(TCGCond cond, int ra, int rb, int disp8, int rd,
 {
     int i;
 
-    TCGv t0 = tcg_const_i64(0);
+    TCGv t0 = tcg_constant_i64(0);
     TCGv tmpa = tcg_temp_new();
     TCGv tmpb = tcg_temp_new();
     TCGv tmpc_0 = tcg_temp_new();
@@ -2598,12 +2397,6 @@ static void gen_qemu_vselxxwi(TCGCond cond, int ra, int rb, int disp8, int rd,
         tcg_gen_or_i64(cpu_fr[rd + i], cpu_fr[rd + i], tmpd);
     }
 
-    tcg_temp_free(t0);
-    tcg_temp_free(tmpa);
-    tcg_temp_free(tmpb);
-    tcg_temp_free(tmpc_0);
-    tcg_temp_free(tmpc_1);
-    tcg_temp_free(tmpd);
 }
 
 DisasJumpType translate_one(DisasContextBase *dcbase, uint32_t insn,
@@ -2698,11 +2491,10 @@ DisasJumpType translate_one(DisasContextBase *dcbase, uint32_t insn,
             /* HALT */
 #ifndef CONFIG_USER_ONLY
         {
-            tmp32 = tcg_const_i32(1);
+            tmp32 = tcg_constant_i32(1);
             tcg_gen_st_i32(
-                tmp32, cpu_env,
+                tmp32, tcg_env,
                 -offsetof(SW64CPU, env) + offsetof(CPUState, halted));
-            tcg_temp_free_i32(tmp32);
         }
             ret = gen_excp(ctx, EXCP_HALTED, 0);
 #endif
@@ -2736,7 +2528,6 @@ DisasJumpType translate_one(DisasContextBase *dcbase, uint32_t insn,
                 va = load_gir(ctx, ra);
                 tcg_gen_or_i64(tmp64, tmp64, va);
                 write_csr(disp16 & 0xff, tmp64, ctx->env);
-                tcg_temp_free_i64(tmp64);
                 break;
             }
             if ((disp16 & 0xFF00) == 0xFD00) {
@@ -2747,7 +2538,6 @@ DisasJumpType translate_one(DisasContextBase *dcbase, uint32_t insn,
                 va = load_gir(ctx, ra);
                 tcg_gen_andc_i64(tmp64, tmp64, va);
                 write_csr(disp16 & 0xff, tmp64, ctx->env);
-                tcg_temp_free_i64(tmp64);
                 break;
             }
             if ((disp16 & 0xFF00) == 0xFE00) {
@@ -2770,7 +2560,7 @@ DisasJumpType translate_one(DisasContextBase *dcbase, uint32_t insn,
             /* PRI_RET */
             va = load_gir(ctx, ra);
             tcg_gen_mov_i64(cpu_pc, va);
-            gen_helper_cpustate_update(cpu_env, va);
+            gen_helper_cpustate_update(tcg_env, va);
             ret = DISAS_PC_UPDATED_NOCHAIN;
             break;
         case 0x08:
@@ -2815,7 +2605,7 @@ DisasJumpType translate_one(DisasContextBase *dcbase, uint32_t insn,
             case 0x9:
                 /* LSTL */
                 ret = gen_store_conditional(ctx, ra, rb, disp12,
-                                            ctx->mem_idx, MO_LEQ);
+                                            ctx->mem_idx, MO_LEUQ);
                 break;
             case 0xa:
                 /* LDW_NC */
@@ -2887,7 +2677,6 @@ DisasJumpType translate_one(DisasContextBase *dcbase, uint32_t insn,
                 tmp32 = tcg_temp_new_i32();
                 gen_helper_s_to_memory(tmp32, va);
                 tcg_gen_ext_i32_i64(vc, tmp32);
-                tcg_temp_free_i32(tmp32);
             } else if (fn11 == 0x78) {
                 /* FIMOVD */
                 va = cpu_fr[ra];
@@ -2961,10 +2750,6 @@ DisasJumpType translate_one(DisasContextBase *dcbase, uint32_t insn,
                     tcg_gen_or_i64(tmp64, tmp64, vc);
                     tcg_gen_mov_i64(cpu_fr[rc + i], tmp64);
                 }
-                tcg_temp_free(va);
-                tcg_temp_free(vb);
-                tcg_temp_free(vc);
-                tcg_temp_free(tmp64);
                 break;
             case 0x20:
                 /* VADDW */
@@ -2982,9 +2767,6 @@ DisasJumpType translate_one(DisasContextBase *dcbase, uint32_t insn,
                     tcg_gen_or_i64(tmp64, tmp64, vc);
                     tcg_gen_mov_i64(cpu_fr[rc + i], tmp64);
                 }
-                tcg_temp_free(va);
-                tcg_temp_free(vc);
-                tcg_temp_free(tmp64);
                 break;
             case 0x01:
                 /* VSUBW */
@@ -3006,10 +2788,6 @@ DisasJumpType translate_one(DisasContextBase *dcbase, uint32_t insn,
                     tcg_gen_or_i64(tmp64, tmp64, vc);
                     tcg_gen_mov_i64(cpu_fr[rc + i], tmp64);
                 }
-                tcg_temp_free(va);
-                tcg_temp_free(vb);
-                tcg_temp_free(vc);
-                tcg_temp_free(tmp64);
                 break;
             case 0x21:
                 /* VSUBW */
@@ -3027,13 +2805,10 @@ DisasJumpType translate_one(DisasContextBase *dcbase, uint32_t insn,
                     tcg_gen_or_i64(tmp64, tmp64, vc);
                     tcg_gen_mov_i64(cpu_fr[rc + i], tmp64);
                 }
-                tcg_temp_free(va);
-                tcg_temp_free(vc);
-                tcg_temp_free(tmp64);
                 break;
             case 0x02:
                 /* VCMPGEW */
-                tmp64 = tcg_const_i64(0);
+                tmp64 = tcg_constant_i64(0);
                 va = tcg_temp_new();
                 vb = tcg_temp_new();
                 vc = tcg_temp_new();
@@ -3051,16 +2826,12 @@ DisasJumpType translate_one(DisasContextBase *dcbase, uint32_t insn,
                     tcg_gen_or_i64(tmp64, tmp64, vc);
                 }
                 tcg_gen_shli_i64(cpu_fr[rc], tmp64, 29);
-                tcg_temp_free(va);
-                tcg_temp_free(vb);
-                tcg_temp_free(vc);
-                tcg_temp_free(tmp64);
                 break;
             case 0x22:
                 /* VCMPGEW */
-                tmp64 = tcg_const_i64(0);
+                tmp64 = tcg_constant_i64(0);
                 va = tcg_temp_new();
-                vb = tcg_const_i64(disp8);
+                vb = tcg_constant_i64(disp8);
                 vc = tcg_temp_new();
 
                 for (i = 0; i < 128; i += 32) {
@@ -3073,10 +2844,6 @@ DisasJumpType translate_one(DisasContextBase *dcbase, uint32_t insn,
                     tcg_gen_or_i64(tmp64, tmp64, vc);
                 }
                 tcg_gen_shli_i64(cpu_fr[rc], tmp64, 29);
-                tcg_temp_free(va);
-                tcg_temp_free(vb);
-                tcg_temp_free(vc);
-                tcg_temp_free(tmp64);
                 break;
             case 0x03:
                 /* VCMPEQW */
@@ -3135,9 +2902,6 @@ DisasJumpType translate_one(DisasContextBase *dcbase, uint32_t insn,
                     tcg_gen_shl_i64(vc, vc, shift);
                     tcg_gen_or_i64(cpu_fr[rc + i], tmp64, vc);
                 }
-                tcg_temp_free(tmp64);
-                tcg_temp_free(shift);
-                tcg_temp_free(vc);
                 break;
             case 0x28:
                 /* VSLLW */
@@ -3155,9 +2919,6 @@ DisasJumpType translate_one(DisasContextBase *dcbase, uint32_t insn,
                     tcg_gen_shl_i64(vc, vc, shift);
                     tcg_gen_or_i64(cpu_fr[rc + i], tmp64, vc);
                 }
-                tcg_temp_free(tmp64);
-                tcg_temp_free(shift);
-                tcg_temp_free(vc);
                 break;
             case 0x09:
                 /* VSRLW */
@@ -3175,9 +2936,6 @@ DisasJumpType translate_one(DisasContextBase *dcbase, uint32_t insn,
                     tcg_gen_andi_i64(vc, vc, 0xffffffff00000000UL);
                     tcg_gen_or_i64(cpu_fr[rc + i], tmp64, vc);
                 }
-                tcg_temp_free(tmp64);
-                tcg_temp_free(shift);
-                tcg_temp_free(vc);
                 break;
             case 0x29:
                 /* VSRLW */
@@ -3194,9 +2952,6 @@ DisasJumpType translate_one(DisasContextBase *dcbase, uint32_t insn,
                     tcg_gen_andi_i64(vc, vc, 0xffffffff00000000UL);
                     tcg_gen_or_i64(cpu_fr[rc + i], tmp64, vc);
                 }
-                tcg_temp_free(tmp64);
-                tcg_temp_free(shift);
-                tcg_temp_free(vc);
                 break;
             case 0x0A:
                 /* VSRAW */
@@ -3214,9 +2969,6 @@ DisasJumpType translate_one(DisasContextBase *dcbase, uint32_t insn,
                     tcg_gen_andi_i64(vc, vc, 0xffffffff00000000UL);
                     tcg_gen_or_i64(cpu_fr[rc + i], tmp64, vc);
                 }
-                tcg_temp_free(tmp64);
-                tcg_temp_free(shift);
-                tcg_temp_free(vc);
                 break;
             case 0x2A:
                 /* VSRAWI */
@@ -3233,9 +2985,6 @@ DisasJumpType translate_one(DisasContextBase *dcbase, uint32_t insn,
                     tcg_gen_andi_i64(vc, vc, 0xffffffff00000000UL);
                     tcg_gen_or_i64(cpu_fr[rc + i], tmp64, vc);
                 }
-                tcg_temp_free(tmp64);
-                tcg_temp_free(shift);
-                tcg_temp_free(vc);
                 break;
             case 0x0B:
                 /* VROLW */
@@ -3263,12 +3012,6 @@ DisasJumpType translate_one(DisasContextBase *dcbase, uint32_t insn,
 
                     tcg_gen_or_i64(cpu_fr[rc + i], vc, tmp64);
                 }
-                tcg_temp_free_i32(tmpa);
-                tcg_temp_free_i32(tmpb);
-                tcg_temp_free_i32(tmpc);
-                tcg_temp_free(tmp64);
-                tcg_temp_free(shift);
-                tcg_temp_free(vc);
                 break;
             case 0x2B:
                 /* VROLW */
@@ -3295,12 +3038,6 @@ DisasJumpType translate_one(DisasContextBase *dcbase, uint32_t insn,
 
                     tcg_gen_or_i64(cpu_fr[rc + i], vc, tmp64);
                 }
-                tcg_temp_free_i32(tmpa);
-                tcg_temp_free_i32(tmpb);
-                tcg_temp_free_i32(tmpc);
-                tcg_temp_free(tmp64);
-                tcg_temp_free(shift);
-                tcg_temp_free(vc);
                 break;
             case 0x0C:
                 /* SLLOW */
@@ -3356,8 +3093,6 @@ DisasJumpType translate_one(DisasContextBase *dcbase, uint32_t insn,
                     tcg_gen_shl_i64(cpu_fr[rc + i], cpu_fr[ra + i], shift);
                     tcg_gen_and_i64(cpu_fr[rc + i], tmp64, cpu_fr[rc + i]);
                 }
-                tcg_temp_free(tmp64);
-                tcg_temp_free(shift);
                 break;
             case 0x30:
                 /* VSLLBI */
@@ -3369,7 +3104,6 @@ DisasJumpType translate_one(DisasContextBase *dcbase, uint32_t insn,
                             disp8 & 0x7UL);
                     tcg_gen_and_i64(cpu_fr[rc + i], tmp64, cpu_fr[rc + i]);
                 }
-                tcg_temp_free(tmp64);
                 break;
             case 0x11:
                 /* VSRLB */
@@ -3383,8 +3117,6 @@ DisasJumpType translate_one(DisasContextBase *dcbase, uint32_t insn,
                     tcg_gen_shr_i64(cpu_fr[rc + i], cpu_fr[ra + i], shift);
                     tcg_gen_and_i64(cpu_fr[rc + i], tmp64, cpu_fr[rc + i]);
                 }
-                tcg_temp_free(tmp64);
-                tcg_temp_free(shift);
                 break;
             case 0x31:
                 /* VSRLBI */
@@ -3414,9 +3146,6 @@ DisasJumpType translate_one(DisasContextBase *dcbase, uint32_t insn,
                     tcg_gen_and_i64(cpu_fr[rc + i], tmp64, cpu_fr[rc + i]);
                     tcg_gen_or_i64(cpu_fr[rc + i], tmp64_0, cpu_fr[rc + i]);
                 }
-                tcg_temp_free(tmp64);
-                tcg_temp_free(tmp64_0);
-                tcg_temp_free(shift);
                 break;
             case 0x32:
                 /* VSRABI */
@@ -3431,8 +3160,6 @@ DisasJumpType translate_one(DisasContextBase *dcbase, uint32_t insn,
                     tcg_gen_and_i64(cpu_fr[rc + i], tmp64, cpu_fr[rc + i]);
                     tcg_gen_or_i64(cpu_fr[rc + i], tmp64_0, cpu_fr[rc + i]);
                 }
-                tcg_temp_free(tmp64);
-                tcg_temp_free(tmp64_0);
                 break;
             case 0x13:
                 /* VROLB */
@@ -3455,12 +3182,6 @@ DisasJumpType translate_one(DisasContextBase *dcbase, uint32_t insn,
                     tcg_gen_and_i64(tmp64_2, tmp64_2, tmp64_0);
                     tcg_gen_or_i64(cpu_fr[rc + i], tmp64_1, tmp64_2);
                 }
-                tcg_temp_free(tmp64);
-                tcg_temp_free(tmp64_0);
-                tcg_temp_free(tmp64_1);
-                tcg_temp_free(tmp64_2);
-                tcg_temp_free(tmp64_3);
-                tcg_temp_free(shift);
                 break;
             case 0x33:
                 /* VROLBI */
@@ -3480,12 +3201,6 @@ DisasJumpType translate_one(DisasContextBase *dcbase, uint32_t insn,
                     tcg_gen_and_i64(tmp64_2, tmp64_2, tmp64_0);
                     tcg_gen_or_i64(cpu_fr[rc + i], tmp64_1, tmp64_2);
                 }
-                tcg_temp_free(tmp64);
-                tcg_temp_free(tmp64_0);
-                tcg_temp_free(tmp64_1);
-                tcg_temp_free(tmp64_2);
-                tcg_temp_free(tmp64_3);
-                tcg_temp_free(shift);
                 break;
             case 0x14:
                 /* VSLLH */
@@ -3499,8 +3214,6 @@ DisasJumpType translate_one(DisasContextBase *dcbase, uint32_t insn,
                     tcg_gen_shl_i64(cpu_fr[rc + i], cpu_fr[ra + i], shift);
                     tcg_gen_and_i64(cpu_fr[rc + i], tmp64, cpu_fr[rc + i]);
                 }
-                tcg_temp_free(tmp64);
-                tcg_temp_free(shift);
                 break;
             case 0x34:
                 /* VSLLHI */
@@ -3512,7 +3225,6 @@ DisasJumpType translate_one(DisasContextBase *dcbase, uint32_t insn,
                             disp8 & 0xfUL);
                     tcg_gen_and_i64(cpu_fr[rc + i], tmp64, cpu_fr[rc + i]);
                 }
-                tcg_temp_free(tmp64);
                 break;
             case 0x15:
                 /* VSRLH */
@@ -3526,8 +3238,6 @@ DisasJumpType translate_one(DisasContextBase *dcbase, uint32_t insn,
                     tcg_gen_shr_i64(cpu_fr[rc + i], cpu_fr[ra + i], shift);
                     tcg_gen_and_i64(cpu_fr[rc + i], tmp64, cpu_fr[rc + i]);
                 }
-                tcg_temp_free(tmp64);
-                tcg_temp_free(shift);
                 break;
             case 0x35:
                 /* VSRLHI */
@@ -3539,7 +3249,6 @@ DisasJumpType translate_one(DisasContextBase *dcbase, uint32_t insn,
                             disp8 & 0xfUL);
                     tcg_gen_and_i64(cpu_fr[rc + i], tmp64, cpu_fr[rc + i]);
                 }
-                tcg_temp_free(tmp64);
                 break;
             case 0x16:
                 /* VSRAH */
@@ -3557,9 +3266,6 @@ DisasJumpType translate_one(DisasContextBase *dcbase, uint32_t insn,
                     tcg_gen_and_i64(cpu_fr[rc + i], tmp64, cpu_fr[rc + i]);
                     tcg_gen_or_i64(cpu_fr[rc + i], tmp64_0, cpu_fr[rc + i]);
                 }
-                tcg_temp_free(tmp64);
-                tcg_temp_free(tmp64_0);
-                tcg_temp_free(shift);
                 break;
             case 0x36:
                 /* VSRAHI */
@@ -3575,9 +3281,6 @@ DisasJumpType translate_one(DisasContextBase *dcbase, uint32_t insn,
                     tcg_gen_and_i64(cpu_fr[rc + i], tmp64, cpu_fr[rc + i]);
                     tcg_gen_or_i64(cpu_fr[rc + i], tmp64_0, cpu_fr[rc + i]);
                 }
-                tcg_temp_free(tmp64);
-                tcg_temp_free(tmp64_0);
-                tcg_temp_free(shift);
                 break;
             case 0x17:
                 /* VROLH */
@@ -3600,12 +3303,6 @@ DisasJumpType translate_one(DisasContextBase *dcbase, uint32_t insn,
                     tcg_gen_and_i64(tmp64_2, tmp64_2, tmp64_0);
                     tcg_gen_or_i64(cpu_fr[rc + i], tmp64_1, tmp64_2);
                 }
-                tcg_temp_free(tmp64);
-                tcg_temp_free(tmp64_0);
-                tcg_temp_free(tmp64_1);
-                tcg_temp_free(tmp64_2);
-                tcg_temp_free(tmp64_3);
-                tcg_temp_free(shift);
                 break;
             case 0x37:
                 /* VROLHI */
@@ -3625,16 +3322,10 @@ DisasJumpType translate_one(DisasContextBase *dcbase, uint32_t insn,
                     tcg_gen_and_i64(tmp64_2, tmp64_2, tmp64_0);
                     tcg_gen_or_i64(cpu_fr[rc + i], tmp64_1, tmp64_2);
                 }
-                tcg_temp_free(tmp64);
-                tcg_temp_free(tmp64_0);
-                tcg_temp_free(tmp64_1);
-                tcg_temp_free(tmp64_2);
-                tcg_temp_free(tmp64_3);
-                tcg_temp_free(shift);
                 break;
             case 0x18:
                 /* CTPOPOW */
-                tmp64 = tcg_const_i64(0);
+                tmp64 = tcg_constant_i64(0);
                 tmp64_0 = tcg_temp_new();
 
                 for (i = 0; i < 128; i += 32) {
@@ -3642,14 +3333,11 @@ DisasJumpType translate_one(DisasContextBase *dcbase, uint32_t insn,
                     tcg_gen_add_i64(tmp64, tmp64, tmp64_0);
                 }
                 tcg_gen_shli_i64(cpu_fr[rc], tmp64, 29);
-                tcg_temp_free(tmp64);
-                tcg_temp_free(tmp64_0);
                 break;
             case 0x19:
                 /* CTLZOW */
-                va = tcg_const_i64(ra);
-                gen_helper_ctlzow(cpu_fr[rc], cpu_env, va);
-                tcg_temp_free(va);
+                va = tcg_constant_i64(ra);
+                gen_helper_ctlzow(cpu_fr[rc], tcg_env, va);
                 break;
             case 0x1A:
                 /* VSLLL */
@@ -3661,7 +3349,6 @@ DisasJumpType translate_one(DisasContextBase *dcbase, uint32_t insn,
 
                     tcg_gen_shl_i64(cpu_fr[rc + i], cpu_fr[ra + i], tmp64);
                 }
-                tcg_temp_free(tmp64);
                 break;
             case 0x3A:
                 /* VSLLLI */
@@ -3681,7 +3368,6 @@ DisasJumpType translate_one(DisasContextBase *dcbase, uint32_t insn,
 
                     tcg_gen_shr_i64(cpu_fr[rc + i], cpu_fr[ra + i], tmp64);
                 }
-                tcg_temp_free(tmp64);
                 break;
             case 0x3B:
                 /* VSRLLI */
@@ -3701,7 +3387,6 @@ DisasJumpType translate_one(DisasContextBase *dcbase, uint32_t insn,
 
                     tcg_gen_sar_i64(cpu_fr[rc + i], cpu_fr[ra + i], tmp64);
                 }
-                tcg_temp_free(tmp64);
                 break;
             case 0x3C:
                 /* VSRALI */
@@ -3721,7 +3406,6 @@ DisasJumpType translate_one(DisasContextBase *dcbase, uint32_t insn,
 
                     tcg_gen_rotl_i64(cpu_fr[rc + i], cpu_fr[ra + i], tmp64);
                 }
-                tcg_temp_free(tmp64);
                 break;
             case 0x3D:
                 /* VROLL */
@@ -3734,148 +3418,106 @@ DisasJumpType translate_one(DisasContextBase *dcbase, uint32_t insn,
             case 0x1E:
                 /* VMAXB */
                 arch_assert(test_feature(ctx->env, SW64_FEATURE_CORE4));
-                va = tcg_const_i64(ra);
-                vb = tcg_const_i64(rb);
-                vc = tcg_const_i64(rc);
+                va = tcg_constant_i64(ra);
+                vb = tcg_constant_i64(rb);
+                vc = tcg_constant_i64(rc);
 
-                gen_helper_vmaxb(cpu_env, va, vb, vc);
+                gen_helper_vmaxb(tcg_env, va, vb, vc);
 
-                tcg_temp_free(va);
-                tcg_temp_free(vb);
-                tcg_temp_free(vc);
                 break;
             case 0x1F:
                 /* VMINB */
                 arch_assert(test_feature(ctx->env, SW64_FEATURE_CORE4));
-                va = tcg_const_i64(ra);
-                vb = tcg_const_i64(rb);
-                vc = tcg_const_i64(rc);
+                va = tcg_constant_i64(ra);
+                vb = tcg_constant_i64(rb);
+                vc = tcg_constant_i64(rc);
 
-                gen_helper_vminb(cpu_env, va, vb, vc);
+                gen_helper_vminb(tcg_env, va, vb, vc);
 
-                tcg_temp_free(va);
-                tcg_temp_free(vb);
-                tcg_temp_free(vc);
                 break;
             case 0x40:
                 /* VUCADDW */
-                va = tcg_const_i64(ra);
-                vb = tcg_const_i64(rb);
-                vc = tcg_const_i64(rc);
-                gen_helper_vucaddw(cpu_env, va, vb, vc);
-                tcg_temp_free(va);
-                tcg_temp_free(vb);
-                tcg_temp_free(vc);
+                va = tcg_constant_i64(ra);
+                vb = tcg_constant_i64(rb);
+                vc = tcg_constant_i64(rc);
+                gen_helper_vucaddw(tcg_env, va, vb, vc);
                 break;
             case 0x60:
                 /* VUCADDW */
-                va = tcg_const_i64(ra);
-                vb = tcg_const_i64(disp8);
-                vc = tcg_const_i64(rc);
-                gen_helper_vucaddwi(cpu_env, va, vb, vc);
-                tcg_temp_free(va);
-                tcg_temp_free(vb);
-                tcg_temp_free(vc);
+                va = tcg_constant_i64(ra);
+                vb = tcg_constant_i64(disp8);
+                vc = tcg_constant_i64(rc);
+                gen_helper_vucaddwi(tcg_env, va, vb, vc);
                 break;
             case 0x41:
                 /* VUCSUBW */
-                va = tcg_const_i64(ra);
-                vb = tcg_const_i64(rb);
-                vc = tcg_const_i64(rc);
-                gen_helper_vucsubw(cpu_env, va, vb, vc);
-                tcg_temp_free(va);
-                tcg_temp_free(vb);
-                tcg_temp_free(vc);
+                va = tcg_constant_i64(ra);
+                vb = tcg_constant_i64(rb);
+                vc = tcg_constant_i64(rc);
+                gen_helper_vucsubw(tcg_env, va, vb, vc);
                 break;
             case 0x61:
                 /* VUCSUBW */
-                va = tcg_const_i64(ra);
-                vb = tcg_const_i64(disp8);
-                vc = tcg_const_i64(rc);
-                gen_helper_vucsubwi(cpu_env, va, vb, vc);
-                tcg_temp_free(va);
-                tcg_temp_free(vb);
-                tcg_temp_free(vc);
+                va = tcg_constant_i64(ra);
+                vb = tcg_constant_i64(disp8);
+                vc = tcg_constant_i64(rc);
+                gen_helper_vucsubwi(tcg_env, va, vb, vc);
                 break;
             case 0x42:
                 /* VUCADDH */
-                va = tcg_const_i64(ra);
-                vb = tcg_const_i64(rb);
-                vc = tcg_const_i64(rc);
-                gen_helper_vucaddh(cpu_env, va, vb, vc);
-                tcg_temp_free(va);
-                tcg_temp_free(vb);
-                tcg_temp_free(vc);
+                va = tcg_constant_i64(ra);
+                vb = tcg_constant_i64(rb);
+                vc = tcg_constant_i64(rc);
+                gen_helper_vucaddh(tcg_env, va, vb, vc);
                 break;
             case 0x62:
                 /* VUCADDH */
-                va = tcg_const_i64(ra);
-                vb = tcg_const_i64(disp8);
-                vc = tcg_const_i64(rc);
-                gen_helper_vucaddhi(cpu_env, va, vb, vc);
-                tcg_temp_free(va);
-                tcg_temp_free(vb);
-                tcg_temp_free(vc);
+                va = tcg_constant_i64(ra);
+                vb = tcg_constant_i64(disp8);
+                vc = tcg_constant_i64(rc);
+                gen_helper_vucaddhi(tcg_env, va, vb, vc);
                 break;
             case 0x43:
                 /* VUCSUBH */
-                va = tcg_const_i64(ra);
-                vb = tcg_const_i64(rb);
-                vc = tcg_const_i64(rc);
-                gen_helper_vucsubh(cpu_env, va, vb, vc);
-                tcg_temp_free(va);
-                tcg_temp_free(vb);
-                tcg_temp_free(vc);
+                va = tcg_constant_i64(ra);
+                vb = tcg_constant_i64(rb);
+                vc = tcg_constant_i64(rc);
+                gen_helper_vucsubh(tcg_env, va, vb, vc);
                 break;
             case 0x63:
                 /* VUCSUBH */
-                va = tcg_const_i64(ra);
-                vb = tcg_const_i64(disp8);
-                vc = tcg_const_i64(rc);
-                gen_helper_vucsubhi(cpu_env, va, vb, vc);
-                tcg_temp_free(va);
-                tcg_temp_free(vb);
-                tcg_temp_free(vc);
+                va = tcg_constant_i64(ra);
+                vb = tcg_constant_i64(disp8);
+                vc = tcg_constant_i64(rc);
+                gen_helper_vucsubhi(tcg_env, va, vb, vc);
                 break;
             case 0x44:
                 /* VUCADDB */
-                va = tcg_const_i64(ra);
-                vb = tcg_const_i64(rb);
-                vc = tcg_const_i64(rc);
-                gen_helper_vucaddb(cpu_env, va, vb, vc);
-                tcg_temp_free(va);
-                tcg_temp_free(vb);
-                tcg_temp_free(vc);
+                va = tcg_constant_i64(ra);
+                vb = tcg_constant_i64(rb);
+                vc = tcg_constant_i64(rc);
+                gen_helper_vucaddb(tcg_env, va, vb, vc);
                 break;
             case 0x64:
                 /* VUCADDB */
-                va = tcg_const_i64(ra);
-                vb = tcg_const_i64(disp8);
-                vc = tcg_const_i64(rc);
-                gen_helper_vucaddbi(cpu_env, va, vb, vc);
-                tcg_temp_free(va);
-                tcg_temp_free(vb);
-                tcg_temp_free(vc);
+                va = tcg_constant_i64(ra);
+                vb = tcg_constant_i64(disp8);
+                vc = tcg_constant_i64(rc);
+                gen_helper_vucaddbi(tcg_env, va, vb, vc);
                 break;
             case 0x45:
                 /* VUCSUBB */
-                va = tcg_const_i64(ra);
-                vb = tcg_const_i64(rb);
-                vc = tcg_const_i64(rc);
-                gen_helper_vucsubb(cpu_env, va, vb, vc);
-                tcg_temp_free(va);
-                tcg_temp_free(vb);
-                tcg_temp_free(vc);
+                va = tcg_constant_i64(ra);
+                vb = tcg_constant_i64(rb);
+                vc = tcg_constant_i64(rc);
+                gen_helper_vucsubb(tcg_env, va, vb, vc);
                 break;
             case 0x65:
                 /* VUCSUBB */
-                va = tcg_const_i64(ra);
-                vb = tcg_const_i64(disp8);
-                vc = tcg_const_i64(rc);
-                gen_helper_vucsubbi(cpu_env, va, vb, vc);
-                tcg_temp_free(va);
-                tcg_temp_free(vb);
-                tcg_temp_free(vc);
+                va = tcg_constant_i64(ra);
+                vb = tcg_constant_i64(disp8);
+                vc = tcg_constant_i64(rc);
+                gen_helper_vucsubbi(tcg_env, va, vb, vc);
                 break;
             case 0x46:
                 /* SRAOW */
@@ -3900,7 +3542,6 @@ DisasJumpType translate_one(DisasContextBase *dcbase, uint32_t insn,
                     tcg_gen_shri_i64(tmp64, cpu_fr[ra + i], 32);
                     tcg_gen_add_i64(cpu_fr[rc], tmp64, cpu_fr[rc]);
                 }
-                tcg_temp_free(tmp64);
                 break;
             case 0x48:
                 /* VSUML */
@@ -3913,13 +3554,10 @@ DisasJumpType translate_one(DisasContextBase *dcbase, uint32_t insn,
             case 0x49:
                 /* VSM4R */
                 arch_assert(test_feature(ctx->env, SW64_FEATURE_CORE4));
-                va = tcg_const_i64(ra);
-                vb = tcg_const_i64(rb);
-                vc = tcg_const_i64(rc);
-                gen_helper_vsm4r(cpu_env, va, vb, vc);
-                tcg_temp_free(va);
-                tcg_temp_free(vb);
-                tcg_temp_free(vc);
+                va = tcg_constant_i64(ra);
+                vb = tcg_constant_i64(rb);
+                vc = tcg_constant_i64(rc);
+                gen_helper_vsm4r(tcg_env, va, vb, vc);
                 break;
             case 0x4A:
                 /* VBINVW */
@@ -3934,109 +3572,82 @@ DisasJumpType translate_one(DisasContextBase *dcbase, uint32_t insn,
             case 0x4B:
                 /* VCMPUEQB */
                 arch_assert(test_feature(ctx->env, SW64_FEATURE_CORE4));
-                va = tcg_const_i64(ra);
-                vb = tcg_const_i64(rb);
-                vc = tcg_const_i64(rc);
-                gen_helper_vcmpueqb(cpu_env, va, vb, vc);
-                tcg_temp_free(va);
-                tcg_temp_free(vb);
-                tcg_temp_free(vc);
+                va = tcg_constant_i64(ra);
+                vb = tcg_constant_i64(rb);
+                vc = tcg_constant_i64(rc);
+                gen_helper_vcmpueqb(tcg_env, va, vb, vc);
                 break;
             case 0x6B:
                 /* VCMPUEQBI*/
                 arch_assert(test_feature(ctx->env, SW64_FEATURE_CORE4));
-                va = tcg_const_i64(ra);
-                vb = tcg_const_i64(disp8);
-                vc = tcg_const_i64(rc);
-                gen_helper_vcmpueqbi(cpu_env, va, vb, vc);
-                tcg_temp_free(va);
-                tcg_temp_free(vb);
-                tcg_temp_free(vc);
+                va = tcg_constant_i64(ra);
+                vb = tcg_constant_i64(disp8);
+                vc = tcg_constant_i64(rc);
+                gen_helper_vcmpueqbi(tcg_env, va, vb, vc);
                 break;
             case 0x4C:
                 /* VCMPUGTB */
                 arch_assert(test_feature(ctx->env, SW64_FEATURE_CORE4));
-                va = tcg_const_i64(ra);
-                vb = tcg_const_i64(rb);
-                vc = tcg_const_i64(rc);
-                gen_helper_vcmpugtb(cpu_env, va, vb, vc);
-                tcg_temp_free(va);
-                tcg_temp_free(vb);
-                tcg_temp_free(vc);
+                va = tcg_constant_i64(ra);
+                vb = tcg_constant_i64(rb);
+                vc = tcg_constant_i64(rc);
+                gen_helper_vcmpugtb(tcg_env, va, vb, vc);
                 break;
             case 0x6C:
                 /* VCMPUGTBI */
                 arch_assert(test_feature(ctx->env, SW64_FEATURE_CORE4));
-                va = tcg_const_i64(ra);
-                vb = tcg_const_i64(disp8);
-                vc = tcg_const_i64(rc);
-                gen_helper_vcmpugtbi(cpu_env, va, vb, vc);
-                tcg_temp_free(va);
-                tcg_temp_free(vb);
-                tcg_temp_free(vc);
+                va = tcg_constant_i64(ra);
+                vb = tcg_constant_i64(disp8);
+                vc = tcg_constant_i64(rc);
+                gen_helper_vcmpugtbi(tcg_env, va, vb, vc);
                 break;
             case 0x4D:
                 /* VSM3MSW */
                 arch_assert(test_feature(ctx->env, SW64_FEATURE_CORE4));
-                va = tcg_const_i64(ra);
-                vb = tcg_const_i64(rb);
-                vc = tcg_const_i64(rc);
-                gen_helper_vsm3msw(cpu_env, va, vb, vc);
-                tcg_temp_free(va);
-                tcg_temp_free(vb);
-                tcg_temp_free(vc);
+                va = tcg_constant_i64(ra);
+                vb = tcg_constant_i64(rb);
+                vc = tcg_constant_i64(rc);
+                gen_helper_vsm3msw(tcg_env, va, vb, vc);
                 break;
             case 0x50:
                 /* VMAXH */
                 arch_assert(test_feature(ctx->env, SW64_FEATURE_CORE4));
-                va = tcg_const_i64(ra);
-                vb = tcg_const_i64(rb);
-                vc = tcg_const_i64(rc);
+                va = tcg_constant_i64(ra);
+                vb = tcg_constant_i64(rb);
+                vc = tcg_constant_i64(rc);
 
-                gen_helper_vmaxh(cpu_env, va, vb, vc);
+                gen_helper_vmaxh(tcg_env, va, vb, vc);
 
-                tcg_temp_free(va);
-                tcg_temp_free(vb);
-                tcg_temp_free(vc);
                 break;
             case 0x51:
                 /* VMINH */
                 arch_assert(test_feature(ctx->env, SW64_FEATURE_CORE4));
-                va = tcg_const_i64(ra);
-                vb = tcg_const_i64(rb);
-                vc = tcg_const_i64(rc);
+                va = tcg_constant_i64(ra);
+                vb = tcg_constant_i64(rb);
+                vc = tcg_constant_i64(rc);
 
-                gen_helper_vminh(cpu_env, va, vb, vc);
+                gen_helper_vminh(tcg_env, va, vb, vc);
 
-                tcg_temp_free(va);
-                tcg_temp_free(vb);
-                tcg_temp_free(vc);
                 break;
             case 0x52:
                 /* VMAXW */
                 arch_assert(test_feature(ctx->env, SW64_FEATURE_CORE4));
-                va = tcg_const_i64(ra);
-                vb = tcg_const_i64(rb);
-                vc = tcg_const_i64(rc);
+                va = tcg_constant_i64(ra);
+                vb = tcg_constant_i64(rb);
+                vc = tcg_constant_i64(rc);
 
-                gen_helper_vmaxw(cpu_env, va, vb, vc);
+                gen_helper_vmaxw(tcg_env, va, vb, vc);
 
-                tcg_temp_free(va);
-                tcg_temp_free(vb);
-                tcg_temp_free(vc);
                 break;
             case 0x53:
                 /* VMINW */
                 arch_assert(test_feature(ctx->env, SW64_FEATURE_CORE4));
-                va = tcg_const_i64(ra);
-                vb = tcg_const_i64(rb);
-                vc = tcg_const_i64(rc);
+                va = tcg_constant_i64(ra);
+                vb = tcg_constant_i64(rb);
+                vc = tcg_constant_i64(rc);
 
-                gen_helper_vminw(cpu_env, va, vb, vc);
+                gen_helper_vminw(tcg_env, va, vb, vc);
 
-                tcg_temp_free(va);
-                tcg_temp_free(vb);
-                tcg_temp_free(vc);
                 break;
             case 0x54:
                 /* VMAXL */
@@ -4061,80 +3672,62 @@ DisasJumpType translate_one(DisasContextBase *dcbase, uint32_t insn,
             case 0x56:
                 /* VUMAXB */
                 arch_assert(test_feature(ctx->env, SW64_FEATURE_CORE4));
-                va = tcg_const_i64(ra);
-                vb = tcg_const_i64(rb);
-                vc = tcg_const_i64(rc);
+                va = tcg_constant_i64(ra);
+                vb = tcg_constant_i64(rb);
+                vc = tcg_constant_i64(rc);
 
-                gen_helper_vumaxb(cpu_env, va, vb, vc);
+                gen_helper_vumaxb(tcg_env, va, vb, vc);
 
-                tcg_temp_free(va);
-                tcg_temp_free(vb);
-                tcg_temp_free(vc);
                 break;
             case 0x57:
                 /* VUMINB */
                 arch_assert(test_feature(ctx->env, SW64_FEATURE_CORE4));
-                va = tcg_const_i64(ra);
-                vb = tcg_const_i64(rb);
-                vc = tcg_const_i64(rc);
+                va = tcg_constant_i64(ra);
+                vb = tcg_constant_i64(rb);
+                vc = tcg_constant_i64(rc);
 
-                gen_helper_vuminb(cpu_env, va, vb, vc);
+                gen_helper_vuminb(tcg_env, va, vb, vc);
 
-                tcg_temp_free(va);
-                tcg_temp_free(vb);
-                tcg_temp_free(vc);
                 break;
             case 0x58:
                 /* VUMAXH */
                 arch_assert(test_feature(ctx->env, SW64_FEATURE_CORE4));
-                va = tcg_const_i64(ra);
-                vb = tcg_const_i64(rb);
-                vc = tcg_const_i64(rc);
+                va = tcg_constant_i64(ra);
+                vb = tcg_constant_i64(rb);
+                vc = tcg_constant_i64(rc);
 
-                gen_helper_vumaxh(cpu_env, va, vb, vc);
+                gen_helper_vumaxh(tcg_env, va, vb, vc);
 
-                tcg_temp_free(va);
-                tcg_temp_free(vb);
-                tcg_temp_free(vc);
                 break;
             case 0x59:
                 /* VUMINH */
                 arch_assert(test_feature(ctx->env, SW64_FEATURE_CORE4));
-                va = tcg_const_i64(ra);
-                vb = tcg_const_i64(rb);
-                vc = tcg_const_i64(rc);
+                va = tcg_constant_i64(ra);
+                vb = tcg_constant_i64(rb);
+                vc = tcg_constant_i64(rc);
 
-                gen_helper_vuminh(cpu_env, va, vb, vc);
+                gen_helper_vuminh(tcg_env, va, vb, vc);
 
-                tcg_temp_free(va);
-                tcg_temp_free(vb);
-                tcg_temp_free(vc);
                 break;
             case 0x5A:
                 /* VUMAXW */
                 arch_assert(test_feature(ctx->env, SW64_FEATURE_CORE4));
-                va = tcg_const_i64(ra);
-                vb = tcg_const_i64(rb);
-                vc = tcg_const_i64(rc);
+                va = tcg_constant_i64(ra);
+                vb = tcg_constant_i64(rb);
+                vc = tcg_constant_i64(rc);
 
-                gen_helper_vumaxw(cpu_env, va, vb, vc);
+                gen_helper_vumaxw(tcg_env, va, vb, vc);
 
-                tcg_temp_free(va);
-                tcg_temp_free(vb);
-                tcg_temp_free(vc);
                 break;
             case 0x5B:
                 /* VUMINW */
                 arch_assert(test_feature(ctx->env, SW64_FEATURE_CORE4));
-                va = tcg_const_i64(ra);
-                vb = tcg_const_i64(rb);
-                vc = tcg_const_i64(rc);
+                va = tcg_constant_i64(ra);
+                vb = tcg_constant_i64(rb);
+                vc = tcg_constant_i64(rc);
 
-                gen_helper_vuminw(cpu_env, va, vb, vc);
+                gen_helper_vuminw(tcg_env, va, vb, vc);
 
-                tcg_temp_free(va);
-                tcg_temp_free(vb);
-                tcg_temp_free(vc);
                 break;
             case 0x5C:
                 /* VUMAXL */
@@ -4159,13 +3752,10 @@ DisasJumpType translate_one(DisasContextBase *dcbase, uint32_t insn,
             case 0x68:
                 /* VSM4KEY */
                 arch_assert(test_feature(ctx->env, SW64_FEATURE_CORE4));
-                va = tcg_const_i64(ra);
-                vb = tcg_const_i64(disp8);
-                vc = tcg_const_i64(rc);
-                gen_helper_vsm4key(cpu_env, va, vb, vc);
-                tcg_temp_free(va);
-                tcg_temp_free(vb);
-                tcg_temp_free(vc);
+                va = tcg_constant_i64(ra);
+                vb = tcg_constant_i64(disp8);
+                vc = tcg_constant_i64(rc);
+                gen_helper_vsm4key(tcg_env, va, vb, vc);
                 break;
             case 0x80:
                 /* VADDS */
@@ -4210,13 +3800,13 @@ DisasJumpType translate_one(DisasContextBase *dcbase, uint32_t insn,
             case 0x88:
                 /* VSQRTS */
                 for (i = 0; i < 128; i += 32)
-                    gen_helper_fsqrts(cpu_fr[rc + i], cpu_env,
+                    gen_helper_fsqrts(cpu_fr[rc + i], tcg_env,
                                       cpu_fr[rb + i]);
                 break;
             case 0x89:
                 /* VSQRTD */
                 for (i = 0; i < 128; i += 32)
-                    gen_helper_fsqrt(cpu_fr[rc + i], cpu_env,
+                    gen_helper_fsqrt(cpu_fr[rc + i], tcg_env,
                                      cpu_fr[rb + i]);
                 break;
             case 0x8C:
@@ -4267,7 +3857,7 @@ DisasJumpType translate_one(DisasContextBase *dcbase, uint32_t insn,
                 /* VFCVTSD */
                 arch_assert(test_feature(ctx->env, SW64_FEATURE_CORE4));
                 for (i = 0; i < 128; i += 32) {
-                    gen_helper_fcvtsd(cpu_fr[rc + i], cpu_env,
+                    gen_helper_fcvtsd(cpu_fr[rc + i], tcg_env,
                                       cpu_fr[rb + i]);
                 }
                 break;
@@ -4275,7 +3865,7 @@ DisasJumpType translate_one(DisasContextBase *dcbase, uint32_t insn,
                 /* VFCVTDS */
                 arch_assert(test_feature(ctx->env, SW64_FEATURE_CORE4));
                 for (i = 0; i < 128; i += 32) {
-                    gen_helper_fcvtds(cpu_fr[rc + i], cpu_env,
+                    gen_helper_fcvtds(cpu_fr[rc + i], tcg_env,
                                       cpu_fr[rb + i]);
                 }
                 break;
@@ -4283,7 +3873,7 @@ DisasJumpType translate_one(DisasContextBase *dcbase, uint32_t insn,
                 /* VFCVTLS */
                 arch_assert(test_feature(ctx->env, SW64_FEATURE_CORE4));
                 for (i = 0; i < 128; i += 32) {
-                    gen_helper_fcvtls(cpu_fr[rc + i], cpu_env,
+                    gen_helper_fcvtls(cpu_fr[rc + i], tcg_env,
                                       cpu_fr[rb + i]);
                 }
                 break;
@@ -4291,7 +3881,7 @@ DisasJumpType translate_one(DisasContextBase *dcbase, uint32_t insn,
                 /* VFCVTLD */
                 arch_assert(test_feature(ctx->env, SW64_FEATURE_CORE4));
                 for (i = 0; i < 128; i += 32) {
-                    gen_helper_fcvtld(cpu_fr[rc + i], cpu_env,
+                    gen_helper_fcvtld(cpu_fr[rc + i], tcg_env,
                                       cpu_fr[rb + i]);
                 }
                 break;
@@ -4299,7 +3889,7 @@ DisasJumpType translate_one(DisasContextBase *dcbase, uint32_t insn,
                 /* VFCVTDL */
                 arch_assert(test_feature(ctx->env, SW64_FEATURE_CORE4));
                 for (i = 0; i < 128; i += 32) {
-                    gen_helper_fcvtdl_dyn(cpu_fr[rc + i], cpu_env,
+                    gen_helper_fcvtdl_dyn(cpu_fr[rc + i], tcg_env,
                         cpu_fr[rb + i]);
                 }
                 break;
@@ -4421,65 +4011,57 @@ DisasJumpType translate_one(DisasContextBase *dcbase, uint32_t insn,
                 /* VMAXS */
                 arch_assert(test_feature(ctx->env, SW64_FEATURE_CORE4));
                 tmp64 = tcg_temp_new();
-                tmp64_0 = tcg_const_i64(0);
+                tmp64_0 = tcg_constant_i64(0);
                 for (i = 0; i < 128; i += 32) {
                     va = cpu_fr[ra + i];
                     vb = cpu_fr[rb + i];
                     vc = cpu_fr[rc + i];
-                    gen_helper_fcmpge_s(tmp64, cpu_env, va, vb);
+                    gen_helper_fcmpge_s(tmp64, tcg_env, va, vb);
                     tcg_gen_movcond_i64(TCG_COND_NE, vc, tmp64, tmp64_0,
                                         va, vb);
                 }
-                tcg_temp_free(tmp64);
-                tcg_temp_free(tmp64_0);
                 break;
             case 0xAD:
                 /* VMINS */
                 arch_assert(test_feature(ctx->env, SW64_FEATURE_CORE4));
                 tmp64 = tcg_temp_new();
-                tmp64_0 = tcg_const_i64(0);
+                tmp64_0 = tcg_constant_i64(0);
                 for (i = 0; i < 128; i += 32) {
                     va = cpu_fr[ra + i];
                     vb = cpu_fr[rb + i];
                     vc = cpu_fr[rc + i];
-                    gen_helper_fcmple_s(tmp64, cpu_env, va, vb);
+                    gen_helper_fcmple_s(tmp64, tcg_env, va, vb);
                     tcg_gen_movcond_i64(TCG_COND_NE, vc, tmp64, tmp64_0,
                                         va, vb);
                 }
-                tcg_temp_free(tmp64);
-                tcg_temp_free(tmp64_0);
                 break;
             case 0xAE:
                 /* VMAXD */
                 arch_assert(test_feature(ctx->env, SW64_FEATURE_CORE4));
                 tmp64 = tcg_temp_new();
-                tmp64_0 = tcg_const_i64(0);
+                tmp64_0 = tcg_constant_i64(0);
                 for (i = 0; i < 128; i += 32) {
                     va = cpu_fr[ra + i];
                     vb = cpu_fr[rb + i];
                     vc = cpu_fr[rc + i];
-                    gen_helper_fcmpge(tmp64, cpu_env, va, vb);
+                    gen_helper_fcmpge(tmp64, tcg_env, va, vb);
                     tcg_gen_movcond_i64(TCG_COND_NE, vc, tmp64, tmp64_0,
                                         va, vb);
                 }
-                tcg_temp_free(tmp64);
-                tcg_temp_free(tmp64_0);
                 break;
             case 0xAF:
                 /* VMIND */
                 arch_assert(test_feature(ctx->env, SW64_FEATURE_CORE4));
                 tmp64 = tcg_temp_new();
-                tmp64_0 = tcg_const_i64(0);
+                tmp64_0 = tcg_constant_i64(0);
                 for (i = 0; i < 128; i += 32) {
                     va = cpu_fr[ra + i];
                     vb = cpu_fr[rb + i];
                     vc = cpu_fr[rc + i];
-                    gen_helper_fcmple(tmp64, cpu_env, va, vb);
+                    gen_helper_fcmple(tmp64, tcg_env, va, vb);
                     tcg_gen_movcond_i64(TCG_COND_NE, vc, tmp64, tmp64_0,
                                         va, vb);
                 }
-                tcg_temp_free(tmp64);
-                tcg_temp_free(tmp64_0);
                 break;
             default:
                 printf("ILLEGAL BELOW OPC[%x] func[%08x]\n", opc, fn8);
@@ -4494,73 +4076,71 @@ DisasJumpType translate_one(DisasContextBase *dcbase, uint32_t insn,
             case 0x00:
                 /* VMAS */
                 for (i = 0; i < 128; i += 32)
-                    gen_helper_fmas(cpu_fr[rc + i], cpu_env, cpu_fr[ra + i],
+                    gen_helper_fmas(cpu_fr[rc + i], tcg_env, cpu_fr[ra + i],
                                     cpu_fr[rb + i], cpu_fr[rd + i]);
                 break;
             case 0x01:
                 /* VMAD */
                 for (i = 0; i < 128; i += 32)
-                    gen_helper_fmad(cpu_fr[rc + i], cpu_env, cpu_fr[ra + i],
+                    gen_helper_fmad(cpu_fr[rc + i], tcg_env, cpu_fr[ra + i],
                                     cpu_fr[rb + i], cpu_fr[rd + i]);
                 break;
             case 0x02:
                 /* VMSS */
                 for (i = 0; i < 128; i += 32)
-                    gen_helper_fmss(cpu_fr[rc + i], cpu_env, cpu_fr[ra + i],
+                    gen_helper_fmss(cpu_fr[rc + i], tcg_env, cpu_fr[ra + i],
                                     cpu_fr[rb + i], cpu_fr[rd + i]);
                 break;
             case 0x03:
                 /* VMSD */
                 for (i = 0; i < 128; i += 32)
-                    gen_helper_fmsd(cpu_fr[rc + i], cpu_env, cpu_fr[ra + i],
+                    gen_helper_fmsd(cpu_fr[rc + i], tcg_env, cpu_fr[ra + i],
                                     cpu_fr[rb + i], cpu_fr[rd + i]);
                 break;
             case 0x04:
                 /* VNMAS */
                 for (i = 0; i < 128; i += 32)
-                    gen_helper_fnmas(cpu_fr[rc + i], cpu_env,
+                    gen_helper_fnmas(cpu_fr[rc + i], tcg_env,
                                      cpu_fr[ra + i], cpu_fr[rb + i],
                                      cpu_fr[rd + i]);
                 break;
             case 0x05:
                 /* VNMAD */
                 for (i = 0; i < 128; i += 32)
-                    gen_helper_fnmad(cpu_fr[rc + i], cpu_env,
+                    gen_helper_fnmad(cpu_fr[rc + i], tcg_env,
                                      cpu_fr[ra + i], cpu_fr[rb + i],
                                      cpu_fr[rd + i]);
                 break;
             case 0x06:
                 /* VNMSS */
                 for (i = 0; i < 128; i += 32)
-                    gen_helper_fnmss(cpu_fr[rc + i], cpu_env,
+                    gen_helper_fnmss(cpu_fr[rc + i], tcg_env,
                                      cpu_fr[ra + i], cpu_fr[rb + i],
                                      cpu_fr[rd + i]);
                 break;
             case 0x07:
                 /* VNMSD */
                 for (i = 0; i < 128; i += 32)
-                    gen_helper_fnmsd(cpu_fr[rc + i], cpu_env,
+                    gen_helper_fnmsd(cpu_fr[rc + i], tcg_env,
                                      cpu_fr[ra + i], cpu_fr[rb + i],
                                      cpu_fr[rd + i]);
                 break;
             case 0x10:
                 /* VFSELEQ */
                 tmp64 = tcg_temp_new();
-                tmp64_0 = tcg_const_i64(0);
+                tmp64_0 = tcg_constant_i64(0);
                 for (i = 0; i < 128; i += 32) {
-                    gen_helper_fcmpeq(tmp64, cpu_env, cpu_fr[ra + i],
+                    gen_helper_fcmpeq(tmp64, tcg_env, cpu_fr[ra + i],
                                       tmp64_0);
                     tcg_gen_movcond_i64(TCG_COND_EQ, cpu_fr[rc + i], tmp64,
                                         tmp64_0, cpu_fr[rd + i],
                                         cpu_fr[rb + i]);
                 }
-                tcg_temp_free(tmp64);
-                tcg_temp_free(tmp64_0);
                 break;
             case 0x12:
                 /* VFSELLT */
                 tmp64 = tcg_temp_new();
-                tmp64_0 = tcg_const_i64(0);
+                tmp64_0 = tcg_constant_i64(0);
                 tmp64_1 = tcg_temp_new();
                 for (i = 0; i < 128; i += 32) {
                     tcg_gen_andi_i64(tmp64, cpu_fr[ra + i],
@@ -4573,14 +4153,11 @@ DisasJumpType translate_one(DisasContextBase *dcbase, uint32_t insn,
                                         tmp64_0, cpu_fr[rd + i],
                                         cpu_fr[rb + i]);
                 }
-                tcg_temp_free(tmp64);
-                tcg_temp_free(tmp64_0);
-                tcg_temp_free(tmp64_1);
                 break;
             case 0x13:
                 /* VFSELLE */
                 tmp64 = tcg_temp_new();
-                tmp64_0 = tcg_const_i64(0);
+                tmp64_0 = tcg_constant_i64(0);
                 tmp64_1 = tcg_temp_new();
                 for (i = 0; i < 128; i += 32) {
                     tcg_gen_andi_i64(tmp64, cpu_fr[ra + i],
@@ -4593,9 +4170,6 @@ DisasJumpType translate_one(DisasContextBase *dcbase, uint32_t insn,
                                         tmp64_0, cpu_fr[rd + i],
                                         cpu_fr[rb + i]);
                 }
-                tcg_temp_free(tmp64);
-                tcg_temp_free(tmp64_0);
-                tcg_temp_free(tmp64_1);
                 break;
             case 0x18:
                 /* VSELEQW */
@@ -4651,8 +4225,6 @@ DisasJumpType translate_one(DisasContextBase *dcbase, uint32_t insn,
                 }
                 tcg_gen_or_i64(cpu_fr[rc + (disp5 / 2) * 32],
                                cpu_fr[rc + (disp5 / 2) * 32], tmp64);
-                tcg_temp_free(tmp64);
-                tcg_temp_free_i32(tmp32);
                 break;
             case 0x21:
                 /* VINSF */
@@ -4664,7 +4236,6 @@ DisasJumpType translate_one(DisasContextBase *dcbase, uint32_t insn,
                     tcg_gen_mov_i64(cpu_fr[rc + i], cpu_fr[rb + i]);
                 }
                 tcg_gen_mov_i64(cpu_fr[rc + disp5 * 32], tmp64);
-                tcg_temp_free(tmp64);
                 break;
             case 0x22:
                 /* VEXTW */
@@ -4676,8 +4247,6 @@ DisasJumpType translate_one(DisasContextBase *dcbase, uint32_t insn,
                 tcg_gen_extrl_i64_i32(tmp32, tmp64);
                 gen_helper_memory_to_s(tmp64, tmp32);
                 tcg_gen_mov_i64(cpu_fr[rc], tmp64);
-                tcg_temp_free(tmp64);
-                tcg_temp_free_i32(tmp32);
                 break;
             case 0x23:
                 /* VEXTF */
@@ -4700,8 +4269,6 @@ DisasJumpType translate_one(DisasContextBase *dcbase, uint32_t insn,
                 tcg_gen_mov_i64(cpu_fr[rc + 32], cpu_fr[rc]);
                 tcg_gen_mov_i64(cpu_fr[rc + 64], cpu_fr[rc]);
                 tcg_gen_mov_i64(cpu_fr[rc + 96], cpu_fr[rc]);
-                tcg_temp_free(tmp64);
-                tcg_temp_free(tmp64_0);
                 break;
             case 0x25:
                 /* VCPYF */
@@ -4711,94 +4278,71 @@ DisasJumpType translate_one(DisasContextBase *dcbase, uint32_t insn,
                 break;
             case 0x26:
                 /* VCONW */
-                tmp64 = tcg_const_i64(ra << 8 | rb);
+                tmp64 = tcg_constant_i64(ra << 8 | rb);
                 tmp64_0 = tcg_temp_new();
-                vd = tcg_const_i64(rc);
+                vd = tcg_constant_i64(rc);
                 tcg_gen_shri_i64(tmp64_0, cpu_fr[rd], 2);
                 tcg_gen_andi_i64(tmp64_0, tmp64_0, 0x7ul);
-                gen_helper_vconw(cpu_env, tmp64, vd, tmp64_0);
-                tcg_temp_free(tmp64_0);
-                tcg_temp_free(tmp64);
-                tcg_temp_free(vd);
+                gen_helper_vconw(tcg_env, tmp64, vd, tmp64_0);
                 break;
             case 0x27:
                 /* VSHFW */
-                tmp64 = tcg_const_i64(ra << 8 | rb);
-                vd = tcg_const_i64(rc);
-                gen_helper_vshfw(cpu_env, tmp64, vd, cpu_fr[rd]);
-                tcg_temp_free(tmp64);
-                tcg_temp_free(vd);
+                tmp64 = tcg_constant_i64(ra << 8 | rb);
+                vd = tcg_constant_i64(rc);
+                gen_helper_vshfw(tcg_env, tmp64, vd, cpu_fr[rd]);
                 break;
             case 0x28:
                 /* VCONS */
-                tmp64 = tcg_const_i64(ra << 8 | rb);
+                tmp64 = tcg_constant_i64(ra << 8 | rb);
                 tmp64_0 = tcg_temp_new();
-                vd = tcg_const_i64(rc);
+                vd = tcg_constant_i64(rc);
                 tcg_gen_shri_i64(tmp64_0, cpu_fr[rd], 2);
                 tcg_gen_andi_i64(tmp64_0, tmp64_0, 0x3ul);
-                gen_helper_vcond(cpu_env, tmp64, vd, tmp64_0);
-                tcg_temp_free(tmp64_0);
-                tcg_temp_free(tmp64);
-                tcg_temp_free(vd);
+                gen_helper_vcond(tcg_env, tmp64, vd, tmp64_0);
                 break;
             case 0x29:
                 /* FIXME: VCOND maybe it's wrong in the instruction book
                  * that there are no temp. */
-                tmp64 = tcg_const_i64(ra << 8 | rb);
+                tmp64 = tcg_constant_i64(ra << 8 | rb);
                 tmp64_0 = tcg_temp_new();
-                vd = tcg_const_i64(rc);
+                vd = tcg_constant_i64(rc);
                 tcg_gen_shri_i64(tmp64_0, cpu_fr[rd], 3);
                 tcg_gen_andi_i64(tmp64_0, tmp64_0, 0x3ul);
-                gen_helper_vcond(cpu_env, tmp64, vd, tmp64_0);
-                tcg_temp_free(tmp64_0);
-                tcg_temp_free(tmp64);
-                tcg_temp_free(vd);
+                gen_helper_vcond(tcg_env, tmp64, vd, tmp64_0);
                 break;
             case 0x2A:
                 /* VINSB */
                 arch_assert(test_feature(ctx->env, SW64_FEATURE_CORE4));
                 va = cpu_fr[ra];
-                vb = tcg_const_i64(rb);
-                vc = tcg_const_i64(rd);
-                vd = tcg_const_i64(rc);
-                gen_helper_vinsb(cpu_env, va, vb, vc, vd);
-                tcg_temp_free(vb);
-                tcg_temp_free(vc);
-                tcg_temp_free(vd);
+                vb = tcg_constant_i64(rb);
+                vc = tcg_constant_i64(rd);
+                vd = tcg_constant_i64(rc);
+                gen_helper_vinsb(tcg_env, va, vb, vc, vd);
                 break;
             case 0x2B:
                 /* VINSH */
                 arch_assert(test_feature(ctx->env, SW64_FEATURE_CORE4));
                 va = cpu_fr[ra];
-                vb = tcg_const_i64(rb);
-                vc = tcg_const_i64(rd);
-                vd = tcg_const_i64(rc);
-                gen_helper_vinsh(cpu_env, va, vb, vc, vd);
-                tcg_temp_free(vb);
-                tcg_temp_free(vc);
-                tcg_temp_free(vd);
+                vb = tcg_constant_i64(rb);
+                vc = tcg_constant_i64(rd);
+                vd = tcg_constant_i64(rc);
+                gen_helper_vinsh(tcg_env, va, vb, vc, vd);
                 break;
             case 0x2C:
                 /* VINSECTLH */
                 arch_assert(test_feature(ctx->env, SW64_FEATURE_CORE4));
-                va = tcg_const_i64(ra);
-                vb = tcg_const_i64(rb);
-                vd = tcg_const_i64(rc);
-                gen_helper_vinsectlh(cpu_env, va, vb, vd);
-                tcg_temp_free(va);
-                tcg_temp_free(vb);
-                tcg_temp_free(vd);
+                va = tcg_constant_i64(ra);
+                vb = tcg_constant_i64(rb);
+                vd = tcg_constant_i64(rc);
+                gen_helper_vinsectlh(tcg_env, va, vb, vd);
                 break;
             case 0x2D:
                 /* VINSECTLW */
                 arch_assert(test_feature(ctx->env, SW64_FEATURE_CORE4));
-                va = tcg_const_i64(ra);
-                vb = tcg_const_i64(rb);
-                vd = tcg_const_i64(rc);
-                gen_helper_vinsectlw(cpu_env, va, vb, vd);
-                tcg_temp_free(va);
-                tcg_temp_free(vb);
-                tcg_temp_free(vd);
+                va = tcg_constant_i64(ra);
+                vb = tcg_constant_i64(rb);
+                vd = tcg_constant_i64(rc);
+                gen_helper_vinsectlw(tcg_env, va, vb, vd);
                 break;
             case 0x2E:
                 /* VINSECTLL */
@@ -4813,37 +4357,27 @@ DisasJumpType translate_one(DisasContextBase *dcbase, uint32_t insn,
             case 0x2F:
                 /* VINSECTLB */
                 arch_assert(test_feature(ctx->env, SW64_FEATURE_CORE4));
-                va = tcg_const_i64(ra);
-                vb = tcg_const_i64(rb);
-                vd = tcg_const_i64(rc);
-                gen_helper_vinsectlb(cpu_env, va, vb, vd);
-                tcg_temp_free(va);
-                tcg_temp_free(vb);
-                tcg_temp_free(vd);
+                va = tcg_constant_i64(ra);
+                vb = tcg_constant_i64(rb);
+                vd = tcg_constant_i64(rc);
+                gen_helper_vinsectlb(tcg_env, va, vb, vd);
                 break;
             case 0x30:
                 /* VSHFQ */
                 arch_assert(test_feature(ctx->env, SW64_FEATURE_CORE4));
-                va = tcg_const_i64(ra);
-                vb = tcg_const_i64(rb);
-                vc = tcg_const_i64(rd);
-                vd = tcg_const_i64(rc);
-                gen_helper_vshfq(cpu_env, va, vb, vc, vd);
-                tcg_temp_free(va);
-                tcg_temp_free(vb);
-                tcg_temp_free(vc);
-                tcg_temp_free(vd);
+                va = tcg_constant_i64(ra);
+                vb = tcg_constant_i64(rb);
+                vc = tcg_constant_i64(rd);
+                vd = tcg_constant_i64(rc);
+                gen_helper_vshfq(tcg_env, va, vb, vc, vd);
                 break;
             case 0x31:
                 /* VSHFQB */
                 arch_assert(test_feature(ctx->env, SW64_FEATURE_CORE4));
-                va = tcg_const_i64(ra);
-                vb = tcg_const_i64(rb);
-                vd = tcg_const_i64(rc);
-                gen_helper_vshfqb(cpu_env, va, vb, vd);
-                tcg_temp_free(va);
-                tcg_temp_free(vb);
-                tcg_temp_free(vd);
+                va = tcg_constant_i64(ra);
+                vb = tcg_constant_i64(rb);
+                vd = tcg_constant_i64(rc);
+                gen_helper_vshfqb(tcg_env, va, vb, vd);
                 break;
             case 0x32:
                 /* VCPYB */
@@ -4859,7 +4393,6 @@ DisasJumpType translate_one(DisasContextBase *dcbase, uint32_t insn,
                 tcg_gen_mov_i64(cpu_fr[rc + 32], cpu_fr[rc]);
                 tcg_gen_mov_i64(cpu_fr[rc + 64], cpu_fr[rc]);
                 tcg_gen_mov_i64(cpu_fr[rc + 96], cpu_fr[rc]);
-                tcg_temp_free(tmp64);
                 break;
             case 0x33:
                 /* VCPYH */
@@ -4873,46 +4406,33 @@ DisasJumpType translate_one(DisasContextBase *dcbase, uint32_t insn,
                 tcg_gen_mov_i64(cpu_fr[rc + 32], cpu_fr[rc]);
                 tcg_gen_mov_i64(cpu_fr[rc + 64], cpu_fr[rc]);
                 tcg_gen_mov_i64(cpu_fr[rc + 96], cpu_fr[rc]);
-                tcg_temp_free(tmp64);
                 break;
             case 0x34:
                 /* VSM3R */
                 arch_assert(test_feature(ctx->env, SW64_FEATURE_CORE4));
-                va = tcg_const_i64(ra);
-                vb = tcg_const_i64(rb);
-                vc = tcg_const_i64(rd);
-                vd = tcg_const_i64(rc);
-                gen_helper_vsm3r(cpu_env, va, vb, vc, vd);
-                tcg_temp_free(va);
-                tcg_temp_free(vb);
-                tcg_temp_free(vc);
-                tcg_temp_free(vd);
+                va = tcg_constant_i64(ra);
+                vb = tcg_constant_i64(rb);
+                vc = tcg_constant_i64(rd);
+                vd = tcg_constant_i64(rc);
+                gen_helper_vsm3r(tcg_env, va, vb, vc, vd);
                 break;
             case 0x35:
                 /* VFCVTSH */
                 arch_assert(test_feature(ctx->env, SW64_FEATURE_CORE4));
-                va = tcg_const_i64(ra);
-                vb = tcg_const_i64(rb);
-                vc = tcg_const_i64(rd);
-                vd = tcg_const_i64(rc);
-                gen_helper_vfcvtsh(cpu_env, va, vb, vc, vd);
-                tcg_temp_free(va);
-                tcg_temp_free(vb);
-                tcg_temp_free(vc);
-                tcg_temp_free(vd);
+                va = tcg_constant_i64(ra);
+                vb = tcg_constant_i64(rb);
+                vc = tcg_constant_i64(rd);
+                vd = tcg_constant_i64(rc);
+                gen_helper_vfcvtsh(tcg_env, va, vb, vc, vd);
                 break;
             case 0x36:
                 /* VFCVTHS */
                 arch_assert(test_feature(ctx->env, SW64_FEATURE_CORE4));
-                va = tcg_const_i64(ra);
-                vb = tcg_const_i64(rb);
-                vc = tcg_const_i64(rd);
-                vd = tcg_const_i64(rc);
-                gen_helper_vfcvths(cpu_env, va, vb, vc, vd);
-                tcg_temp_free(va);
-                tcg_temp_free(vb);
-                tcg_temp_free(vc);
-                tcg_temp_free(vd);
+                va = tcg_constant_i64(ra);
+                vb = tcg_constant_i64(rb);
+                vc = tcg_constant_i64(rd);
+                vd = tcg_constant_i64(rc);
+                gen_helper_vfcvths(tcg_env, va, vb, vc, vd);
                 break;
             default:
                 printf("ILLEGAL BELOW OPC[%x] func[%08x]\n", opc, fn6);
@@ -5001,7 +4521,6 @@ DisasJumpType translate_one(DisasContextBase *dcbase, uint32_t insn,
             break;
         case 0x1D:
             /* LBR */
-            arch_assert(test_feature(ctx->env, SW64_FEATURE_CORE4));
             ret = gen_bdirect(ctx, 31, disp26);
             break;
         case 0x1E:
@@ -5111,15 +4630,15 @@ DisasJumpType translate_one(DisasContextBase *dcbase, uint32_t insn,
             break;
         case 0x24:
             /* LDL_U */
-            gen_load_mem(ctx, &tcg_gen_qemu_ld64, ra, rb, disp16, 0, 1);
+            gen_load_mem(ctx, &tcg_gen_qemu_ld64, ra, rb, disp16, 0, ~0x7UL);
             break;
         case 0x25:
             /* PRI_LD */
 #ifndef CONFIG_USER_ONLY
             if ((insn >> 12) & 1) {
-                gen_load_mem(ctx, &gen_qemu_pri_ldl, ra, rb, disp12, 0, 1);
+                gen_load_mem(ctx, &gen_qemu_pri_ldl, ra, rb, disp12, 0, ~0x7UL);
             } else {
-                gen_load_mem(ctx, &gen_qemu_pri_ldw, ra, rb, disp12, 0, 1);
+                gen_load_mem(ctx, &gen_qemu_pri_ldw, ra, rb, disp12, 0, ~0x3UL);
             }
 #endif
             break;
@@ -5149,15 +4668,15 @@ DisasJumpType translate_one(DisasContextBase *dcbase, uint32_t insn,
             break;
         case 0x2c:
             /* STL_U */
-            gen_store_mem(ctx, &tcg_gen_qemu_st64, ra, rb, disp16, 0, 1);
+            gen_store_mem(ctx, &tcg_gen_qemu_st64, ra, rb, disp16, 0, ~0x7UL);
             break;
         case 0x2d:
             /* PRI_ST */
 #ifndef CONFIG_USER_ONLY
             if ((insn >> 12) & 1) {
-                gen_store_mem(ctx, &gen_qemu_pri_stl, ra, rb, disp12, 0, 1);
+                gen_store_mem(ctx, &gen_qemu_pri_stl, ra, rb, disp12, 0, ~0x7UL);
             } else {
-                gen_store_mem(ctx, &gen_qemu_pri_stw, ra, rb, disp12, 0, 1);
+                gen_store_mem(ctx, &gen_qemu_pri_stw, ra, rb, disp12, 0, ~0x3UL);
             }
 #endif
             break;
@@ -5280,16 +4799,14 @@ static void sw64_tr_insn_start(DisasContextBase *dcbase, CPUState *cpu)
 static void sw64_tr_translate_insn(DisasContextBase *dcbase, CPUState *cpu)
 {
     DisasContext *ctx = container_of(dcbase, DisasContext, base);
-    CPUSW64State *env = env_cpu(cpu);
+    CPUSW64State *env = cpu_env(cpu);
     uint32_t insn;
 
     insn = cpu_ldl_code(env, ctx->base.pc_next & (~3UL));
     ctx->env = env;
     ctx->base.pc_next += 4;
     ctx->base.is_jmp = ctx->translate_one(dcbase, insn, cpu);
-
     free_context_temps(ctx);
-    translator_loop_temp_check(&ctx->base);
 }
 
 static void sw64_tr_tb_stop(DisasContextBase* dcbase, CPUState* cpu) {
@@ -5326,21 +4843,18 @@ static void sw64_tr_tb_stop(DisasContextBase* dcbase, CPUState* cpu) {
     }
 }
 
-static void sw64_tr_disas_log(const DisasContextBase* dcbase, CPUState* cpu) {
+static void sw64_tr_disas_log(const DisasContextBase* dcbase,
+		              CPUState* cpu, FILE *logfile)
+{
     SW64CPU* sc = SW64_CPU(cpu);
-    qemu_log("IN(%d): %s\n", sc->cid,
+    fprintf(logfile, "IN(%d): %s\n", sc->cid,
              lookup_symbol(dcbase->pc_first));
-    log_target_disas(cpu, dcbase->pc_first & (~0x3UL), dcbase->tb->size);
+    target_disas(logfile, cpu, dcbase->pc_first & (~0x3UL), dcbase->tb->size);
 }
 
 static void init_transops(CPUState *cpu, DisasContext *dc)
 {
     dc->translate_one = translate_one;
-}
-
-void restore_state_to_opc(CPUSW64State* env, TranslationBlock* tb,
-                          target_ulong* data) {
-    env->pc = data[0];
 }
 
 static const TranslatorOps sw64_trans_ops = {
@@ -5352,9 +4866,11 @@ static const TranslatorOps sw64_trans_ops = {
     .disas_log = sw64_tr_disas_log,
 };
 
-void gen_intermediate_code(CPUState* cpu, TranslationBlock* tb, int max_insns)
+void gen_intermediate_code(CPUState* cpu, TranslationBlock* tb, int *max_insns,
+		           target_ulong pc, void *host_pc)
 {
     DisasContext dc;
     init_transops(cpu, &dc);
-    translator_loop(&sw64_trans_ops, &dc.base, cpu, tb, max_insns);
+
+    translator_loop(cpu, tb, max_insns, pc, host_pc, &sw64_trans_ops, &dc.base);
 }

@@ -22,6 +22,7 @@
 #include "sysemu/numa.h"
 #include "hw/mem/pc-dimm.h"
 #include "qapi/error.h"
+#include "sysemu/device_tree.h"
 
 #define MAX_CPUS_CORE4 64
 #define C4_UEFI_BIOS_NAME "c4-uefi-bios-sw"
@@ -52,17 +53,6 @@ static void core4_init(MachineState *machine)
     }
     sw64_load_hmcode(hmcode_filename, &hmcode_entry);
 
-    if (!kvm_enabled()) {
-	CPUState *cpu;
-	SW64CPU *sw64_cpu;
-	CPU_FOREACH(cpu) {
-	    sw64_cpu = SW64_CPU(cpu);
-	    sw64_cpu->env.pc = hmcode_entry;
-	    sw64_cpu->env.hm_entry = hmcode_entry;
-	    sw64_cpu->env.csr[CID] = sw64_cpu->cid;
-	    qemu_register_reset(sw64_cpu_reset, sw64_cpu);
-	}
-    }
     g_free(hmcode_filename);
 
     if (!kernel_filename)
@@ -71,11 +61,41 @@ static void core4_init(MachineState *machine)
         sw64_load_kernel(kernel_filename, &kernel_entry, kernel_cmdline);
 
         if (initrd_filename) {
+            unsigned long initrd_end_va;
+
             sw64_load_initrd(initrd_filename, sunway_boot_params);
+            initrd_end_va = sunway_boot_params->initrd_start +
+                            (sunway_boot_params->initrd_size &
+                            (~0xfff0000000000000UL));
+            qemu_fdt_setprop_cell(machine->fdt, "/chosen", "linux,initrd-start",
+                                  sunway_boot_params->initrd_start);
+            qemu_fdt_setprop_cell(machine->fdt, "/chosen", "linux,initrd-end",
+                                  initrd_end_va);
         }
     }
 
+    if (sw64_load_dtb(machine, sunway_boot_params) < 0) {
+        exit(1);
+    }
+
+    /* Retained for forward compatibility */
     rom_add_blob_fixed("sunway_boot_params", (sunway_boot_params), 0x48, 0x90A100);
+
+    if (!kvm_enabled()) {
+        CPUState *cpu;
+        SW64CPU *sw64_cpu;
+        CPU_FOREACH(cpu) {
+            sw64_cpu = SW64_CPU(cpu);
+            sw64_cpu->env.pc = hmcode_entry;
+            sw64_cpu->env.hm_entry = hmcode_entry;
+            sw64_cpu->env.csr[CID] = sw64_cpu->cid;
+            qemu_register_reset(sw64_cpu_reset, sw64_cpu);
+            if (sw64_cpu->cid == 0) {
+                sw64_cpu->env.ir[16] = 0xA2024;
+                sw64_cpu->env.ir[17] = dtb_start_c4;
+            }
+        }
+    }
 }
 
 static HotplugHandler *sw64_get_hotplug_handler(MachineState *machine,
@@ -166,6 +186,7 @@ static void core4_machine_class_init(ObjectClass *oc, void *data)
     mc->block_default_type = IF_IDE;
     mc->max_cpus = MAX_CPUS_CORE4;
     mc->no_cdrom = 1;
+    mc->pci_allow_0_address = true;
     mc->reset = sw64_board_reset;
     mc->possible_cpu_arch_ids = sw64_possible_cpu_arch_ids;
     mc->default_cpu_type = SW64_CPU_TYPE_NAME("core4");

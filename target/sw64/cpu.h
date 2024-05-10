@@ -60,6 +60,8 @@
 
 #define MCU_CLOCK 25000000
 
+#define PTE_MASK 0xbfffffffffffffff
+
 typedef struct CPUArchState {
     uint64_t ir[32];
     uint64_t fr[128];
@@ -137,6 +139,20 @@ struct ArchCPU {
     QEMUTimer *alarm_timer;
     target_ulong irq;
     uint32_t cid;
+};
+
+/**
+ * * SW64CPUClass:
+ * * @parent_realize: The parent class' realize handler.
+ * * @parent_reset: The parent class' reset handler.
+ * *
+ * * An Alpha CPU model.
+ * */
+struct SW64CPUClass {
+    CPUClass parent_class;
+
+    DeviceRealize parent_realize;
+    DeviceReset parent_reset;
 };
 
 enum {
@@ -221,8 +237,6 @@ static inline SW64CPU *sw64_env_get_cpu(CPUSW64State *env)
 
 #define cpu_init(cpu_model) cpu_generic_init(TYPE_SW64_CPU, cpu_model)
 
-#define SW64_CPU_TYPE_SUFFIX "-" TYPE_SW64_CPU
-#define SW64_CPU_TYPE_NAME(name) (name SW64_CPU_TYPE_SUFFIX)
 #define cpu_list sw64_cpu_list
 int cpu_sw64_signal_handler(int host_signum, void *pinfo, void *puc);
 int sw64_cpu_gdb_read_register(CPUState *cs, GByteArray *buf, int reg);
@@ -254,7 +268,7 @@ void sw64_cpu_list(void);
 #define CPU_INTERRUPT_MCHK CPU_INTERRUPT_TGT_EXT_2
 #define CPU_INTERRUPT_PCIE CPU_INTERRUPT_TGT_EXT_3
 #define CPU_INTERRUPT_WAKEUP CPU_INTERRUPT_TGT_EXT_3
-#define CPU_INTERRUPT_SLAVE CPU_INTERRUPT_TGT_EXT_4
+#define CPU_INTERRUPT_IINM CPU_INTERRUPT_TGT_EXT_4
 
 #define cpu_signal_handler cpu_sw64_signal_handler
 #define CPU_RESOLVING_TYPE TYPE_SW64_CPU
@@ -295,6 +309,7 @@ enum {
         SWCSR(C3_DVA,           0x4e),
         SWCSR(C3_DTB_PCR,       0x47),
 /* core4 csr */
+        SWCSR(C4_PRI_BASE,      0xf),
         SWCSR(C4_UPCR,          0x15),
         SWCSR(INT_EN,           0x1a),
         SWCSR(C4_INT_STAT,      0x1b),
@@ -302,6 +317,7 @@ enum {
         SWCSR(PCIE_INT,         0x21),
         SWCSR(C4_TIMER_TH,      0x23),
         SWCSR(C4_TIMER_CTL,     0x24),
+        SWCSR(IINM,             0x2f),
         SWCSR(C4_DVA,           0x54),
         SWCSR(C4_DTB_UPCR,      0x58),
         SWCSR(C4_PTBR_SYS,      0x68),
@@ -325,6 +341,7 @@ enum {
     EXCP_NONE,
     EXCP_HALT,
     EXCP_II0,
+    EXCP_IINM,
     EXCP_OPCDEC,
     EXCP_CALL_SYS,
     EXCP_ARITH,
@@ -402,9 +419,9 @@ enum {
 #define EXC_M_IOV 64 /* Integer Overflow */
 #define EXC_M_DNO 128 /* Denomal operation */
 
-void dynamic_excp(CPUSW64State *env, uintptr_t retaddr, int excp,
+G_NORETURN void dynamic_excp(CPUSW64State *env, uintptr_t retaddr, int excp,
     int error);
-void arith_excp(CPUSW64State *env, uintptr_t retaddr, int exc,
+G_NORETURN void arith_excp(CPUSW64State *env, uintptr_t retaddr, int exc,
     uint64_t mask);
 
 #define DEBUG_ARCH
