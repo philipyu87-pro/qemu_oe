@@ -35,6 +35,9 @@
 #include "kvm_sw64.h"
 #include "migration/vmstate.h"
 #include "hw/acpi/ghes.h"
+#include "hw/sw64/gpio.h"
+#include "hw/irq.h"
+#include "sysemu/runstate.h"
 
 #define SW64_PCIE_IRQMAP 16
 #define SW64_MCU_GSI_BASE 64
@@ -497,6 +500,76 @@ build_madt(GArray *table_data, BIOSLinker *linker, SW64MachineState *vms)
     acpi_table_end(linker, &table);
 }
 
+static void acpi_dsdt_add_gpio(Aml *scope, const MemMapEntry *gpio_memmap,
+                                           uint32_t gpio_irq)
+{
+    Aml *method, *dev, *crs, *dev1;
+    Aml *pkg, *pkg0, *pkg1, *pkg2, *pkg3;
+
+    dev = aml_device("GPI0");
+    aml_append(dev, aml_name_decl("_HID", aml_string("SUNW0002")));
+    aml_append(dev, aml_name_decl("_UID", aml_int(0)));
+
+    crs = aml_resource_template();
+    aml_append(crs,
+        aml_qword_memory(AML_POS_DECODE, AML_MIN_FIXED, AML_MAX_FIXED,
+                         AML_NON_CACHEABLE, AML_READ_WRITE,
+                         0, gpio_memmap->base,
+                         gpio_memmap->base + gpio_memmap->size - 1,
+                         0, gpio_memmap->size));
+    aml_append(crs, aml_interrupt(AML_CONSUMER, AML_LEVEL, AML_ACTIVE_HIGH,
+                                  AML_SHARED, &gpio_irq, 1));
+    aml_append(dev, aml_name_decl("_CRS", crs));
+
+    method = aml_method("_STA", 0, AML_NOTSERIALIZED);
+    aml_append(method, aml_return(aml_int(0xF)));
+    aml_append(dev, method);
+
+
+   Aml *aei = aml_resource_template();
+   const uint32_t pin_list[1] = {0};
+   aml_append(aei, aml_gpio_int(AML_CONSUMER, AML_LEVEL, AML_ACTIVE_HIGH,
+                                 AML_EXCLUSIVE, AML_PULL_DOWN, 0, pin_list, 1,
+                                 "GPI0", NULL, 0));
+    aml_append(dev, aml_name_decl("_AEI", aei));
+
+    method = aml_method("_L00", 0, AML_NOTSERIALIZED);
+    aml_append(method, aml_notify(aml_name(ACPI_POWER_BUTTON_DEVICE),
+                                  aml_int(0x80)));
+    aml_append(dev, method);
+
+
+    dev1 = aml_device("GP00");
+    aml_append(dev1, aml_name_decl("_UID", aml_int(0)));
+
+    pkg0 = aml_package(0x2);
+    aml_append(pkg0, aml_string("compatible"));
+    aml_append(pkg0, aml_string("snps,dw-apb-gpio-port"));
+
+    pkg1 = aml_package(0x2);
+    aml_append(pkg1, aml_string("reg"));
+    aml_append(pkg1, aml_int(0x0));
+
+    pkg2 = aml_package(0x2);
+    aml_append(pkg2, aml_string("snps,nr-gpios"));
+    aml_append(pkg2, aml_int(0x8));
+
+    pkg3 = aml_package(0x3);
+    aml_append(pkg3, pkg0);
+    aml_append(pkg3, pkg1);
+    aml_append(pkg3, pkg2);
+
+    pkg = aml_package(0x2);
+    aml_append(pkg, aml_touuid("DAFFD814-6EBA-4D8C-8A91-BC9BBF4AA301"));
+    aml_append(pkg, pkg3);
+
+    aml_append(dev1, aml_name_decl("_DSD", pkg));
+
+    aml_append(dev, dev1);
+    aml_append(scope, dev);
+
+}
+
 /* DSDT */
 static void
 build_dsdt(GArray *table_data, BIOSLinker *linker, SW64MachineState *vms)
@@ -525,6 +598,11 @@ build_dsdt(GArray *table_data, BIOSLinker *linker, SW64MachineState *vms)
 
     acpi_dsdt_add_fw_cfg(scope, &memmap[VIRT_FW_CFG]);
     acpi_dsdt_add_pci(scope, SW64_PCIE_IRQMAP, vms);
+
+    acpi_dsdt_add_gpio(scope, &memmap[VIRT_GPIO],
+                      (irqmap[VIRT_GPIO] + SW64_MCU_GSI_BASE));
+
+    acpi_dsdt_add_power_button(scope);
 
     aml_append(dsdt, scope);
 
@@ -695,6 +773,20 @@ static const VMStateDescription vmstate_sw64_acpi_build = {
     },
 };
 
+static void sw64_powerdown_req(Notifier *n, void *opaque)
+{
+    SW64MachineState *s = container_of(n, SW64MachineState, powerdown_notifier);
+
+    if (s->gpio_dev) {
+        SW64GPIOState *gpio = SW64_GPIO(s->gpio_dev);
+        gpio->intsr = 0x1;
+        qemu_irq_pulse(gpio->irq[0]);
+    } else {
+        printf("error: no gpio device found!\n");
+    }
+
+}
+
 void sw64_acpi_setup(SW64MachineState *vms)
 {
     AcpiBuildTables tables;
@@ -724,6 +816,8 @@ void sw64_acpi_setup(SW64MachineState *vms)
                                              ACPI_BUILD_RSDP_FILE);
 
     qemu_register_reset(sw64_acpi_build_reset, build_state);
+    vms->powerdown_notifier.notify = sw64_powerdown_req;
+    qemu_register_powerdown_notifier(&vms->powerdown_notifier);
     sw64_acpi_build_reset(build_state);
     vmstate_register(NULL, 0, &vmstate_sw64_acpi_build, build_state);
 

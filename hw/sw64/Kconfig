@@ -27,3 +27,6 @@ config CORE4
     select ISA_BUS
     select PCKBD
     select MSI_NONBROKEN
+    select ACPI_NVDIMM
+    select GPIO_SUNWAY
+    select ACPI_HW_REDUCED

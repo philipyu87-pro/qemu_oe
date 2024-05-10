@@ -20,6 +20,7 @@
 #include "hw/pci/msi.h"
 #include "sysemu/device_tree.h"
 #include "qemu/datadir.h"
+#include "hw/sw64/gpio.h"
 
 #define CORE4_MAX_CPUS_MASK             0x3ff
 #define CORE4_CORES_SHIFT               10
@@ -38,6 +39,7 @@ static const MemMapEntry memmap[] = {
     [VIRT_INTPU] =              { 0x803a00000000,       0x100000 },
     [VIRT_RTC] =                { 0x804910000000,            0x8 },
     [VIRT_FW_CFG] =             { 0x804920000000,           0x18 },
+    [VIRT_GPIO] =               { 0x804930000000,   0x0000008000 },
     [VIRT_PCIE_IO_BASE] =       { 0x880000000000, 0x890000000000 },
     [VIRT_PCIE_PIO] =           { 0x880100000000,    0x100000000 },
     [VIRT_UART] =               { 0x8801000003f8,           0x10 },
@@ -48,6 +50,7 @@ static const MemMapEntry memmap[] = {
 static const int irqmap[] = {
     [VIRT_UART] = 12,
     [VIRT_SUNWAY_GED] = 13,
+    [VIRT_GPIO] = 15,
 };
 
 
@@ -359,6 +362,17 @@ void sw64_pm_set_irq(void *opaque, int irq, int level)
     }
 }
 
+void sw64_gpio_set_irq(void *opaque, int irq, int level)
+{
+    if (kvm_enabled()) {
+        if (level == 0) {
+            return;
+        }
+        kvm_set_irq(kvm_state, irq, level);
+        return;
+    }
+}
+
 static inline DeviceState *create_sw64_pm(CORE4MachineState *c4ms)
 {
     DeviceState *dev;
@@ -367,6 +381,18 @@ static inline DeviceState *create_sw64_pm(CORE4MachineState *c4ms)
 
     if (!dev) {
         printf("failed to create sw64_pm,Unknown device TYPE_SW64_PM");
+    }
+    return dev;
+}
+
+static inline DeviceState *create_sw64_gpio(CORE4MachineState *c4ms)
+{
+    DeviceState *dev;
+
+    dev = qdev_try_new(TYPE_SW64_GPIO);
+
+    if (!dev) {
+        printf("failed to create sw64_gpio,Unknown device TYPE_SW64_GPIO\n");
     }
     return dev;
 }
@@ -489,6 +515,8 @@ void core4_board_init(MachineState *ms)
     core4ms->fw_cfg = sw64_create_fw_cfg(memmap[VIRT_FW_CFG].base,
                                          memmap[VIRT_FW_CFG].size);
     rom_set_fw(core4ms->fw_cfg);
+
+    core4ms->gpio_dev = create_sw64_gpio(core4ms);
 
     core4ms->bus = phb->bus;
     sw64_acpi_setup((SW64MachineState *)core4ms);
