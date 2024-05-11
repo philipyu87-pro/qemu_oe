@@ -157,8 +157,10 @@ int kvm_arch_get_registers(CPUState *cs)
             env->ir[30] = cpu->k_vcb[2];        //ksp
     } else if (test_feature(env, SW64_FEATURE_CORE4)) {
         regs->c4_regs.r[30] =  cpu->k_vcb[44];
-        for (i = 0; i < 31; i++)
+        for (i = 0; i < 30; i++) {
             env->ir[i] = regs->c4_regs.r[i];
+        }
+        env->ir[30] = cpu->k_vcb[44];
         env->pc = regs->c4_regs.pc;
     }
     return 0;
