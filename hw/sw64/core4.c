@@ -27,10 +27,9 @@
 #include "hw/core/cpu.h"
 #include "hw/qdev-core.h"
 
-#define MAX_CPUS_CORE4 64
 #define C4_UEFI_BIOS_NAME "c4-uefi-bios-sw"
 
-static unsigned long long cpu_on_off_mask;
+static unsigned long long cpu_masks[4];
 static int hot_cpu_num;
 int cpu_hot_id;
 
@@ -113,21 +112,18 @@ static void core4_init(MachineState *machine)
 
 static void set_on_cpumask(int cpu_num)
 {
-    cpu_on_off_mask = cpu_on_off_mask | (1UL << cpu_num);
-    return;
+    set_bit(cpu_num,cpu_masks);
 }
 
 static void set_off_cpumask(int cpu_num)
 {
-    cpu_on_off_mask = cpu_on_off_mask & ~(1UL << cpu_num);
-    return;
+    clear_bit(cpu_num,cpu_masks);
 }
 
 int get_state_cpumask(int cpu_num)
 {
-    return (int)((cpu_on_off_mask >> cpu_num) & 0x1);
+    return test_bit(cpu_num,cpu_masks);
 }
-
 
 static HotplugHandler *sw64_get_hotplug_handler(MachineState *machine,
                                              DeviceState *dev)
