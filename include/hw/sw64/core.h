@@ -16,6 +16,8 @@
 #define SW_ACPI_BUILD_APPNAME6 "SUNWAY"
 #define SW_ACPI_BUILD_APPNAME8 "SUNWAY  "
 
+#define MAX_CPUS_CORE4 256
+
 extern unsigned long dtb_start_c4;
 
 struct SW64MachineClass {
