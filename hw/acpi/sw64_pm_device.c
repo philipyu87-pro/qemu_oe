@@ -30,6 +30,7 @@ static void sw64_pm_device_plug_cb(HotplugHandler *hotplug_dev,
         s->length = object_property_get_uint(OBJECT(dimm), PC_DIMM_SIZE_PROP, NULL);
         s->status = SUNWAY_MEMHOTPLUG_ADD;
         s->slot = dimm->slot;
+        s->node = dimm->node;
 
 	acpi_memory_plug_cb(hotplug_dev, &s->acpi_memory_hotplug, dev, errp);
     } else if (object_dynamic_cast(OBJECT(dev), TYPE_CPU)) {
@@ -51,6 +52,7 @@ static void sw64_pm_unplug_request_cb(HotplugHandler *hotplug_dev,
 	PCDIMMDevice *dimm = PC_DIMM(dev);
         s->addr = dimm->addr;
         s->slot = dimm->slot;
+        s->node = dimm->node;
         s->length = object_property_get_uint(OBJECT(dimm), PC_DIMM_SIZE_PROP, NULL);
         s->status = SUNWAY_MEMHOTPLUG_REMOVE;
 
@@ -114,6 +116,9 @@ static uint64_t pm_read(void *opaque, hwaddr addr, unsigned size)
 	break;
     case OFFSET_CPUID:
         ret = s->cpuid;
+        break;
+    case OFFSET_NODE:
+        ret = s->node;
         break;
     default:
         break;
