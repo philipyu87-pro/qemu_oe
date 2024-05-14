@@ -28,7 +28,12 @@
 #define CORE4_THREADS_SHIFT             20
 #define CORE4_THREADS_MASK              0xfff
 
+#define DOMAIN_ID_SHIFT                 12
+#define CORE_ID_SHIFT                   0
+
 #define MAX_IDE_BUS 2
+
+static unsigned long coreonlines[4];
 
 static const MemMapEntry memmap[] = {
     [VIRT_BOOT_FLAG] =          {       0x820000,           0x20 },
@@ -52,7 +57,6 @@ static const int irqmap[] = {
     [VIRT_SUNWAY_GED] = 13,
     [VIRT_GPIO] = 15,
 };
-
 
 static void core4_virt_build_smbios(CORE4MachineState *core4ms)
 {
@@ -231,6 +235,190 @@ static void create_fdt_clk(CORE4MachineState *c4ms)
     g_free(nodename);
 }
 
+static void core4_set_coreonline(int cpuid)
+{
+   set_bit(cpuid, coreonlines);
+}
+
+static int core4_get_stat_coreonline(int cpuid)
+{
+    int ret = test_bit(cpuid, coreonlines);
+
+    clear_bit(cpuid, coreonlines);
+    return ret;
+}
+
+static void core4_numa_set_coreonlines(MachineState *ms, int node,
+                       unsigned int *logical_core_id, int *coreid_idx)
+{
+    unsigned int max_cpus = ms->smp.max_cpus;
+    int i, cpu_node_id, shift = 0;
+
+    for (i = 0; i < max_cpus; i++) {
+        cpu_node_id = ms->possible_cpus->cpus[i].props.node_id;
+
+        if (cpu_node_id == node) {
+            core4_set_coreonline(shift);
+            logical_core_id[*coreid_idx] = i;
+            shift++;
+            (*coreid_idx)++;
+        }
+    }
+}
+
+static void core4_get_cpu_to_rcid(MachineState *ms,
+                unsigned long *__cpu_to_rcid)
+{
+    int nb_numa_nodes = ms->numa_state->num_nodes;
+    unsigned long  rcid[MAX_CPUS_CORE4];
+    unsigned int  logical_core_id[MAX_CPUS_CORE4];
+    int i, j, coreid_idx = 0, cpuid = 0, idx = 0;
+
+    for (i = 0; i < nb_numa_nodes; i++) {
+        core4_numa_set_coreonlines(ms, i, logical_core_id, &coreid_idx);
+
+        for (j = 0; j < MAX_CPUS_CORE4; j++) {
+            if (core4_get_stat_coreonline(j)) {
+                rcid[idx] = (i << DOMAIN_ID_SHIFT) | (j << CORE_ID_SHIFT);
+                idx++;
+            }
+        }
+    }
+
+    for (i = 0; i < ms->smp.max_cpus; i++) {
+        cpuid = logical_core_id[i];
+        __cpu_to_rcid[cpuid] = rcid[i];
+    }
+
+    cpuid = ms->smp.max_cpus;
+    while (cpuid < MAX_CPUS_CORE4) {
+        __cpu_to_rcid[cpuid] = -1;
+        cpuid++;
+    }
+}
+
+static int core4_fdt_add_memory_node(void *fdt, hwaddr mem_base,
+                                     hwaddr mem_len, int numa_node_id)
+{
+    char *nodename;
+    int ret;
+
+    nodename = g_strdup_printf("/memory@%" PRIx64, mem_base);
+    qemu_fdt_add_subnode(fdt, nodename);
+    qemu_fdt_setprop_string(fdt, nodename, "device_type", "memory");
+    ret = qemu_fdt_setprop_sized_cells(fdt, nodename, "reg", 2, mem_base,
+                                       2, mem_len);
+    if (ret < 0) {
+        goto out;
+    }
+
+    /* only set the NUMA ID if it is specified */
+    if (numa_node_id >= 0) {
+        ret = qemu_fdt_setprop_cell(fdt, nodename,
+                                    "numa-node-id", numa_node_id);
+    }
+out:
+    g_free(nodename);
+    return ret;
+}
+
+static void core4_add_memory_node(MachineState *ms)
+{
+    hwaddr mem_len, mem_start;
+    int nb_numa_nodes = ms->numa_state->num_nodes;
+    int i, rc;
+
+    if (ms->numa_state != NULL && nb_numa_nodes > 0) {
+        for (i = 0; i < nb_numa_nodes; i++) {
+            mem_len = ms->numa_state->nodes[i].node_mem;
+            if (!mem_len) {
+                continue;
+            }
+
+            if (!i) {
+                mem_start = 0x910000;
+                mem_len -= mem_start;
+            }
+
+            rc = core4_fdt_add_memory_node(ms->fdt, mem_start, mem_len, i);
+            if (rc < 0) {
+                fprintf(stderr, "couldn't add /memory@%"PRIx64" node\n",
+                            mem_start);
+            }
+            mem_start += mem_len;
+        }
+    }
+}
+
+static void core4_add_cpu_node(CORE4MachineState *c4ms)
+{
+    MachineState *ms = MACHINE(c4ms);
+    unsigned long  __cpu_to_rcid[MAX_CPUS_CORE4];
+    char *nodename;
+    int cpu;
+
+    qemu_fdt_add_subnode(ms->fdt, "/cpus");
+    qemu_fdt_setprop_cell(ms->fdt, "/cpus", "#address-cells", 1);
+    qemu_fdt_setprop_cell(ms->fdt, "/cpus", "#size-cells", 0x0);
+
+    core4_get_cpu_to_rcid(ms, __cpu_to_rcid);
+    for (cpu = ms->smp.max_cpus - 1; cpu >= 0; cpu--) {
+        nodename = g_strdup_printf("/cpus/cpu@%d", cpu);
+
+        qemu_fdt_add_subnode(ms->fdt, nodename);
+        if (ms->possible_cpus->cpus[cpu].props.has_node_id) {
+            qemu_fdt_setprop_cell(ms->fdt, nodename, "numa-node-id",
+            ms->possible_cpus->cpus[cpu].props.node_id);
+        }
+        qemu_fdt_setprop_sized_cells(ms->fdt, nodename, "sw64,boot_flag_address",
+                        1, 0x0, 1, c4ms->memmap[VIRT_BOOT_FLAG].base);
+        qemu_fdt_setprop_cell(ms->fdt, nodename, "reg", __cpu_to_rcid[cpu]);
+        qemu_fdt_setprop_string(ms->fdt, nodename, "device_type", "cpu");
+        qemu_fdt_setprop_string(ms->fdt, nodename,
+                        "compatible", "sw64,junzhang");
+
+        g_free(nodename);
+    }
+}
+
+static void core4_add_distance_map_node(MachineState *ms)
+{
+    int size;
+    uint32_t *matrix;
+    int idx, i, j;
+    int nb_numa_nodes = ms->numa_state->num_nodes;
+
+    if (nb_numa_nodes > 0 && ms->numa_state->have_numa_distance) {
+        size = nb_numa_nodes * nb_numa_nodes * 3 * sizeof(uint32_t);
+        matrix = g_malloc0(size);
+
+        for (i = 0; i < nb_numa_nodes; i++) {
+            for (j = 0; j < nb_numa_nodes; j++) {
+                idx = (i * nb_numa_nodes + j) * 3;
+                matrix[idx + 0] = cpu_to_be32(i);
+            }
+        }
+
+        qemu_fdt_add_subnode(ms->fdt, "/distance-map");
+        qemu_fdt_setprop_string(ms->fdt, "/distance-map", "compatible",
+                                "numa-distance-map-v1");
+        qemu_fdt_setprop(ms->fdt, "/distance-map", "distance-matrix",
+                         matrix, size);
+        g_free(matrix);
+    }
+}
+static void core4_create_numa_fdt(CORE4MachineState *c4ms)
+{
+    MachineState *ms = MACHINE(c4ms);
+
+    /* Add memory node information */
+    core4_add_memory_node(ms);
+    /* Add cpus node information */
+    core4_add_cpu_node(c4ms);
+    /* Add distance-map node information */
+    core4_add_distance_map_node(ms);
+}
+
 static void core4_create_fdt(CORE4MachineState *c4ms)
 {
     uint32_t intc_phandle;
@@ -330,6 +518,8 @@ static void core4_create_fdt(CORE4MachineState *c4ms)
         qemu_fdt_setprop_string(ms->fdt, "/soc/misc0@8036", "status", "okay");
 
         create_fdt_clk(c4ms);
+
+        core4_create_numa_fdt(c4ms);
     }
 
 update_bootargs:
