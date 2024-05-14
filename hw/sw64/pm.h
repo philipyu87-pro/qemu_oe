@@ -28,6 +28,8 @@ void sw64_acpi_switch_to_modern_cphp(CPUHotplugState *cpuhp_state, uint16_t io_p
 #define OFFSET_STATUS           0x10
 #define OFFSET_SLOT             0x18
 
+#define OFFSET_NODE             0x28
+
 #define SUNWAY_MEMHOTPLUG_ADD      0x1
 #define SUNWAY_MEMHOTPLUG_REMOVE   0x2
 
@@ -43,6 +45,7 @@ typedef struct SW64PMState {
     unsigned long status;
     unsigned long slot;
     unsigned long cpuid;
+    unsigned long node;
     bool cpu_hotplug_legacy;
     AcpiCpuHotplug gpe_cpu;
     CPUHotplugState cpuhp_state;
