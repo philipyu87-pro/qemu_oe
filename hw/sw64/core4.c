@@ -343,6 +343,7 @@ static void core4_machine_class_init(ObjectClass *oc, void *data)
     hc->plug = core4_machine_device_plug_cb;
     hc->unplug_request = core4_machine_device_unplug_request_cb;
     hc->unplug = core4_machine_device_unplug_cb;
+    mc->auto_enable_numa = true;
 }
 
 static void core4_machine_initfn(Object *obj)
