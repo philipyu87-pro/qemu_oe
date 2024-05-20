@@ -264,18 +264,18 @@ void sw64_set_clocksource(void)
 
     fp = fopen("/sys/kernel/debug/sw64/mclk", "rb");
     if (fp == NULL) {
-        printf("failed to set mclk\n");
+        printf("Failed to open file mclk.\n");
         return;
     }
 
-    fgets(buff, 64, fp);
+    if (fgets(buff, 64, fp) == NULL) {
+        printf("Error in reading mclk.\n");
+        return;
+    }
 
     mclk = atoi(buff);
-
     fclose(fp);
-
     rom_add_blob_fixed("mclk", (char *) &mclk, 0x8, 0x908001);
-
 }
 
 void sw64_board_reset(MachineState *state, ShutdownCause reason)
