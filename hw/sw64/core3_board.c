@@ -366,9 +366,6 @@ void core3_board_init(MachineState *ms)
                                          memmap[VIRT_FW_CFG].size);
     rom_set_fw(core3ms->fw_cfg);
 
-    core3ms->bus = phb->bus;
-    sw64_acpi_setup((SW64MachineState*)core3ms);
-
     core3_virt_build_smbios(core3ms);
 }
 
