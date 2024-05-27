@@ -95,7 +95,6 @@ static void core3_machine_class_init(ObjectClass *oc, void *data)
     mc->max_cpus = MAX_CPUS_CORE3;
     mc->no_cdrom = 1;
     mc->pci_allow_0_address = true;
-    mc->is_default = true;
     mc->reset = sw64_board_reset;
     mc->possible_cpu_arch_ids = sw64_possible_cpu_arch_ids;
     mc->cpu_index_to_instance_props = sw64_cpu_index_to_props;
