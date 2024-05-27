@@ -432,6 +432,7 @@ build_madt(GArray *table_data, BIOSLinker *linker, SW64MachineState *vms)
     const MemMapEntry *memmap = vms->memmap;
     MachineState *ms = MACHINE(vms);
     unsigned int num_cpus = ms->smp.max_cpus;
+    uint32_t flags, enabled, virt, online_capable;
     AcpiTable table = { .sig = "APIC", .rev = 4, .oem_id = vms->oem_id,
                         .oem_table_id = vms->oem_table_id };
 
@@ -444,12 +445,17 @@ build_madt(GArray *table_data, BIOSLinker *linker, SW64MachineState *vms)
 
     /* CINTC Structure */
     for (i = 0; i < num_cpus; i++) {
+        SW64CPU *sw64cpu = SW64_CPU(qemu_get_cpu(i));
+        enabled = sw64cpu ? 1 : 0;
+        online_capable = !enabled << 1;
+        virt = 0x1 << 2;
+        flags = virt | online_capable | enabled;
+
         build_append_int_noprefix(table_data, 0x80, 1); /* Type */
         build_append_int_noprefix(table_data, 28, 1);   /* Length */
         build_append_int_noprefix(table_data, 0x2, 1);  /* Version  */
         build_append_int_noprefix(table_data, 0, 1);    /* Reserved */
-        /* Flags */
-        build_append_int_noprefix(table_data, 0x5 /* Enabled && Virtual */, 4);
+        build_append_int_noprefix(table_data, flags, 4);/* Flags */
         build_append_int_noprefix(table_data, 0, 4);    /* Reserved */
         build_append_int_noprefix(table_data, i, 4);    /* Hardware ID */
         build_append_int_noprefix(table_data, 0, 4);    /* ACPI Processor UID */
