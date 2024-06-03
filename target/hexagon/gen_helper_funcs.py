@@ -167,17 +167,11 @@ def gen_helper_function(f, tag, tagregs, tagimms):
     regs = tagregs[tag]
     imms = tagimms[tag]
 
-    numresults = 0
     numscalarresults = 0
-    numscalarreadwrite = 0
     for regtype,regid,toss,numregs in regs:
         if (hex_common.is_written(regid)):
-            numresults += 1
             if (hex_common.is_scalar_reg(regtype)):
                 numscalarresults += 1
-        if (hex_common.is_readwrite(regid)):
-            if (hex_common.is_scalar_reg(regtype)):
-                numscalarreadwrite += 1
 
     if (numscalarresults > 1):
         ## The helper is bogus when there is more than one result
