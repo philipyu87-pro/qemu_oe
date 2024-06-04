@@ -80,7 +80,7 @@ struct KVMParkedVcpu {
 
 KVMState *kvm_state;
 
-bool cvm_allowed = false;
+bool virtcca_cvm_allowed = false;
 
 bool kvm_kernel_irqchip;
 bool kvm_split_irqchip;
@@ -2275,7 +2275,7 @@ uint32_t kvm_dirty_ring_size(void)
     return kvm_state->kvm_dirty_ring_size;
 }
 
-static inline bool kvm_is_cvm_type(int type)
+static inline bool kvm_is_vitrcca_cvm_type(int type)
 {
     return type & (1UL << 8);
 }
@@ -2364,8 +2364,8 @@ static int kvm_init(MachineState *ms)
         type = mc->kvm_type(ms, NULL);
     }
 
-    if (kvm_is_cvm_type(type)) {
-        cvm_allowed = true;
+    if (kvm_is_vitrcca_cvm_type(type)) {
+        virtcca_cvm_allowed = true;
     }
 
     do {

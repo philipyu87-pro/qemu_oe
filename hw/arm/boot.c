@@ -1257,7 +1257,7 @@ static void arm_setup_direct_kernel_boot(ARMCPU *cpu,
         ARM_CPU(cs)->env.boot_info = info;
     }
 
-    if (kvm_enabled() && cvm_enabled()) {
+    if (kvm_enabled() && virtcca_cvm_enabled()) {
         if (info->dtb_limit == 0) {
             info->dtb_limit = info->dtb_start + 0x100000;
         }
@@ -1355,7 +1355,7 @@ void arm_load_kernel(ARMCPU *cpu, MachineState *ms, struct arm_boot_info *info)
     info->initrd_filename = ms->initrd_filename;
     info->dtb_filename = ms->dtb;
     info->dtb_limit = 0;
-    if (kvm_enabled() && cvm_enabled()) {
+    if (kvm_enabled() && virtcca_cvm_enabled()) {
         info->ram_size = ms->ram_size;
         info->numa_info = g_malloc(sizeof(struct kvm_numa_info));
         struct kvm_numa_info *numa_info = (struct kvm_numa_info *) info->numa_info;

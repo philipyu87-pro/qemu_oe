@@ -33,7 +33,7 @@
 #ifdef CONFIG_KVM_IS_POSSIBLE
 
 extern bool kvm_allowed;
-extern bool cvm_allowed;
+extern bool virtcca_cvm_allowed;
 extern bool kvm_kernel_irqchip;
 extern bool kvm_split_irqchip;
 extern bool kvm_async_interrupts_allowed;
@@ -50,7 +50,7 @@ extern bool kvm_ioeventfd_any_length_allowed;
 extern bool kvm_msi_use_devid;
 
 #define kvm_enabled()           (kvm_allowed)
-#define cvm_enabled()           (cvm_allowed)
+#define virtcca_cvm_enabled()           (virtcca_cvm_allowed)
 /**
  * kvm_irqchip_in_kernel:
  *
@@ -173,7 +173,7 @@ extern bool kvm_msi_use_devid;
 #else
 
 #define kvm_enabled()           (0)
-#define cvm_enabled()           (0)
+#define virtcca_cvm_enabled()           (0)
 #define kvm_irqchip_in_kernel() (false)
 #define kvm_irqchip_is_split() (false)
 #define kvm_async_interrupts_enabled() (false)
