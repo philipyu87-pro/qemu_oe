@@ -414,6 +414,10 @@ static QemuOptsList qemu_mem_opts = {
             .name = "maxmem",
             .type = QEMU_OPT_SIZE,
         },
+        {
+            .name = "cvm_mem",
+            .type = QEMU_OPT_SIZE,
+        },
         { /* end of list */ }
     },
 };
@@ -2138,7 +2142,6 @@ static void set_memory_options(MachineClass *mc)
         error_report("invalid -m option value: missing 'maxmem' option");
         exit(EXIT_FAILURE);
     }
-
     loc_pop(&loc);
 }
 
