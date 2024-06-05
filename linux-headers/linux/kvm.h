@@ -1128,7 +1128,7 @@ struct kvm_ppc_resize_hpt {
 #define KVM_CAP_X86_NOTIFY_VMEXIT 219
 
 #define KVM_CAP_ARM_CPU_FEATURE 555
-#define KVM_CAP_ARM_TMM 300 /* FIXME: Large number to prevent conflicts */
+#define KVM_CAP_ARM_TMM 300
 
 #define KVM_CAP_ARM_VIRT_MSI_BYPASS 799
 

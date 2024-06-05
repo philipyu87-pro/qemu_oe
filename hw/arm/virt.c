@@ -1477,7 +1477,7 @@ static void create_virtio_iommu_dt_bindings(VirtMachineState *vms)
 
     vms->iommu_phandle = qemu_fdt_alloc_phandle(ms->fdt);
 
-    node = g_strdup_printf("%s/virtio_iommu@%x,%x", vms->pciehb_nodename,
+    node = g_strdup_printf("%s/virtio_iommu@%x,%x", vms->pciehb_nodename, 
                            PCI_SLOT(bdf), PCI_FUNC(bdf));
     qemu_fdt_add_subnode(ms->fdt, node);
     qemu_fdt_setprop(ms->fdt, node, "compatible", compat, sizeof(compat));

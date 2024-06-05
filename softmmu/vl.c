@@ -2138,6 +2138,7 @@ static void set_memory_options(MachineClass *mc)
         error_report("invalid -m option value: missing 'maxmem' option");
         exit(EXIT_FAILURE);
     }
+
     loc_pop(&loc);
 }
 
