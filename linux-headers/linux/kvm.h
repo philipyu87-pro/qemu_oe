@@ -1417,7 +1417,7 @@ struct kvm_user_data {
 					struct kvm_userspace_memory_region)
 #define KVM_SET_TSS_ADDR          _IO(KVMIO,   0x47)
 #define KVM_SET_IDENTITY_MAP_ADDR _IOW(KVMIO,  0x48, __u64)
-#define KVM_LOAD_USER_DATA		  _IOW(KVMIO, 0x49, struct kvm_user_data)
+#define KVM_LOAD_USER_DATA		  _IOW(KVMIO,  0x50, struct kvm_user_data)
 /* enable ucontrol for s390 */
 struct kvm_s390_ucas_mapping {
 	__u64 user_addr;

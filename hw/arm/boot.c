@@ -1259,7 +1259,7 @@ static void arm_setup_direct_kernel_boot(ARMCPU *cpu,
 
     if (kvm_enabled() && virtcca_cvm_enabled()) {
         if (info->dtb_limit == 0) {
-            info->dtb_limit = info->dtb_start + 0x100000;
+            info->dtb_limit = info->dtb_start + 0x200000;
         }
         kvm_load_user_data(info->loader_start, image_high_addr, info->initrd_start,
             info->dtb_limit, info->ram_size, (struct kvm_numa_info *)info->numa_info);

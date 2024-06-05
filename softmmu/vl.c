@@ -414,10 +414,6 @@ static QemuOptsList qemu_mem_opts = {
             .name = "maxmem",
             .type = QEMU_OPT_SIZE,
         },
-        {
-            .name = "virtcca_cvm_mem",
-            .type = QEMU_OPT_SIZE,
-        },
         { /* end of list */ }
     },
 };
