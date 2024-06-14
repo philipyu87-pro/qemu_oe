@@ -133,7 +133,7 @@ static void pm_write(void *opaque, hwaddr addr, uint64_t val,
 {
     SW64PMState *s = (SW64PMState *)opaque;
     MemStatus *mdev;
-    AcpiCpuStatus *cdev;
+    AcpiCpuStatus *cdev = NULL;
     DeviceState *dev = NULL;
     HotplugHandler *hotplug_ctrl = NULL;
     Error *local_err = NULL;
