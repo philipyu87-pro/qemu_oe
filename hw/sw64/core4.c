@@ -296,7 +296,6 @@ static void core4_machine_device_unplug_cb(HotplugHandler *hotplug_dev,
             goto out;
         }
         pc_dimm_unplug(PC_DIMM(dev), MACHINE(ms));
-        object_unparent(OBJECT(dev));
     } else if (object_dynamic_cast(OBJECT(dev), TYPE_CPU)) {
         hotplug_handler_unplug(HOTPLUG_HANDLER(core4ms->acpi_dev),
                         dev, &local_err);
