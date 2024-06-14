@@ -145,7 +145,8 @@ static void pm_write(void *opaque, hwaddr addr, uint64_t val,
          hotplug_ctrl = qdev_get_hotplug_handler(dev);
          /* call pc-dimm unplug cb */
          hotplug_handler_unplug(hotplug_ctrl, dev, &local_err);
-	 break;
+         object_unparent(OBJECT(dev));
+         break;
     case OFFSET_CPUID:
          s->cpuhp_state.selector = val;
          int i;
@@ -157,6 +158,7 @@ static void pm_write(void *opaque, hwaddr addr, uint64_t val,
          dev = DEVICE(cdev->cpu);
          hotplug_ctrl = qdev_get_hotplug_handler(dev);
          hotplug_handler_unplug(hotplug_ctrl, dev, &local_err);
+         object_unparent(OBJECT(dev));
          break;
     default:
          break;
