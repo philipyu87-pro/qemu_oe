@@ -216,6 +216,10 @@ int kvm_arch_put_registers(CPUState *cs, int level)
     fprintf(stderr,"vcpu %ld init.\n", cpu->k_vcb[15]);
 
     if (test_feature(env, SW64_FEATURE_CORE4)) {
+        if (level == KVM_PUT_RESET_STATE) {
+            /* Set initial value of PTBR_USR */
+            cpu->k_vcb[27] = 0x0;
+        }
         /* Set initial value of CSR_ATC */
         cpu->k_vcb[50] = 0x3;
         /* Set initial value of CSR_PRI_BASE */
