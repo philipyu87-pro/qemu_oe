@@ -346,6 +346,37 @@ static void core4_add_memory_node(MachineState *ms)
     }
 }
 
+static void core4_add_cpu_map(CORE4MachineState *c4ms)
+{
+    MachineState *ms = MACHINE(c4ms);
+    int cpu;
+
+    qemu_fdt_add_subnode(ms->fdt, "/cpus/cpu-map");
+
+    for (cpu = ms->smp.max_cpus - 1; cpu >= 0; cpu--) {
+        char *cpu_path = g_strdup_printf("/cpus/cpu@%d", cpu);
+        char *map_path;
+
+        if (ms->smp.threads > 1) {
+                map_path = g_strdup_printf(
+                    "/cpus/cpu-map/cluster%d/core%d/thread%d",
+                    cpu / (ms->smp.cores * ms->smp.threads),
+                    (cpu / ms->smp.threads) % ms->smp.cores,
+                    cpu % ms->smp.threads);
+            } else {
+                map_path = g_strdup_printf(
+                    "/cpus/cpu-map/cluster%d/core%d",
+                    cpu / ms->smp.cores,
+                    cpu % ms->smp.cores);
+            }
+            qemu_fdt_add_path(ms->fdt, map_path);
+            qemu_fdt_setprop_phandle(ms->fdt, map_path, "cpu", cpu_path);
+
+            g_free(map_path);
+            g_free(cpu_path);
+    }
+}
+
 static void core4_add_cpu_node(CORE4MachineState *c4ms)
 {
     MachineState *ms = MACHINE(c4ms);
@@ -372,6 +403,8 @@ static void core4_add_cpu_node(CORE4MachineState *c4ms)
         qemu_fdt_setprop_string(ms->fdt, nodename, "device_type", "cpu");
         qemu_fdt_setprop_string(ms->fdt, nodename,
                         "compatible", "sw64,junzhang");
+        qemu_fdt_setprop_cell(ms->fdt, nodename, "phandle",
+                              qemu_fdt_alloc_phandle(ms->fdt));
 
         if (cpu < ms->smp.cpus) {
             qemu_fdt_setprop_cell(ms->fdt, nodename, "online-capable", 0);
@@ -383,6 +416,8 @@ static void core4_add_cpu_node(CORE4MachineState *c4ms)
 
         g_free(nodename);
     }
+
+    core4_add_cpu_map(c4ms);
 }
 
 static void core4_add_distance_map_node(MachineState *ms)
@@ -411,6 +446,7 @@ static void core4_add_distance_map_node(MachineState *ms)
         g_free(matrix);
     }
 }
+
 static void core4_create_numa_fdt(CORE4MachineState *c4ms)
 {
     MachineState *ms = MACHINE(c4ms);
