@@ -232,12 +232,17 @@ const CPUArchIdList *sw64_possible_cpu_arch_ids(MachineState *ms)
         ms->possible_cpus->cpus[i].type = ms->cpu_type;
         ms->possible_cpus->cpus[i].vcpus_count = 1;
         ms->possible_cpus->cpus[i].arch_id = i;
+
         ms->possible_cpus->cpus[i].props.has_thread_id = true;
+        ms->possible_cpus->cpus[i].props.thread_id = i % ms->smp.threads;
+
         ms->possible_cpus->cpus[i].props.has_core_id = true;
+        ms->possible_cpus->cpus[i].props.core_id =
+                                   i / ms->smp.threads % ms->smp.cores;
+
         ms->possible_cpus->cpus[i].props.has_socket_id = true;
-        ms->possible_cpus->cpus[i].props.core_id = i;
-        ms->possible_cpus->cpus[i].props.thread_id = 0;
-        ms->possible_cpus->cpus[i].props.socket_id = 0;
+        ms->possible_cpus->cpus[i].props.socket_id =
+                                   i / (ms->smp.cores * ms->smp.threads);
     }
 
     return ms->possible_cpus;
