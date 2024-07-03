@@ -319,6 +319,19 @@ void sw64_clear_smp_rcb(void)
     return;
 }
 
+void sw64_clear_kernel_print(void)
+{
+    unsigned long kernel_print[2048] = {0};
+
+    /*
+     * Clear the memory where the kernel is printed when the vm reboots
+     * will make debugging easier.
+     */
+    rom_add_blob_fixed("kernel_print", kernel_print, 0x4000, 0x700000);
+
+    return;
+}
+
 void sw64_load_hmcode(const char *hmcode_filename, uint64_t *hmcode_entry)
 {
     long size;
