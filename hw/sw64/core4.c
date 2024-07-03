@@ -52,6 +52,7 @@ static void core4_init(MachineState *machine)
 
     sw64_set_ram_size(ram_size);
     sw64_clear_smp_rcb();
+    sw64_clear_kernel_print();
 
     hmcode_filename = qemu_find_file(QEMU_FILE_TYPE_BIOS, hmcode_name);
     if (hmcode_filename == NULL) {
