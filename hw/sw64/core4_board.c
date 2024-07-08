@@ -381,6 +381,14 @@ static void core4_add_cpu_node(CORE4MachineState *c4ms)
         qemu_fdt_setprop_string(ms->fdt, nodename,
                         "compatible", "sw64,junzhang");
 
+        if (cpu < ms->smp.cpus) {
+            qemu_fdt_setprop_cell(ms->fdt, nodename, "online-capable", 0);
+            qemu_fdt_setprop_string(ms->fdt, nodename, "status", "okay");
+        } else {
+            qemu_fdt_setprop_cell(ms->fdt, nodename, "online-capable", 1);
+            qemu_fdt_setprop_string(ms->fdt, nodename, "status", "disable");
+        }
+
         g_free(nodename);
     }
 }
