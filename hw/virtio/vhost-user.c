@@ -496,6 +496,9 @@ static int vhost_user_write(struct vhost_dev *dev, VhostUserMsg *msg,
 
     trace_vhost_user_write(msg->hdr.request, msg->hdr.flags);
 
+    if (msg->hdr.request == VHOST_USER_SET_LOG_BASE) {
+        msg->hdr.flags |= VHOST_USER_NEED_REPLY_MASK;
+    }
     return 0;
 }
 
@@ -540,9 +543,10 @@ static int vhost_user_set_log_base(struct vhost_dev *dev, uint64_t base,
         return ret;
     }
 
-    // if (shmfd && (msg.hdr.flags & VHOST_USER_NEED_REPLY_MASK)) {
-        // msg.hdr.flags &= ~VHOST_USER_NEED_REPLY_MASK;
-    if (shmfd) {
+    if (shmfd && (msg.hdr.flags & VHOST_USER_NEED_REPLY_MASK)) {
+        msg.hdr.flags &= ~VHOST_USER_NEED_REPLY_MASK;
+        // msg.hdr.flags = (VHOST_USER_REPLY_MASK | VHOST_USER_VERSION);
+    // if (shmfd) {
         msg.hdr.size = 0;
         ret = vhost_user_read(dev, &msg);
         if (ret < 0) {
