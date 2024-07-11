@@ -159,8 +159,8 @@ int kvm_arch_get_registers(CPUState *cs)
     } else if (test_feature(env, SW64_FEATURE_CORE4)) {
         for (i = 0; i < 30; i++) {
             env->ir[i] = regs->c4_regs.r[i];
-	}
-	env->ir[30] =  cpu->k_vcb[44];
+        }
+        env->ir[30] = cpu->k_vcb[44];
         env->pc = regs->c4_regs.pc;
     }
     return 0;
@@ -197,8 +197,10 @@ int kvm_arch_put_registers(CPUState *cs, int level)
 
             regs->c3_regs.pc = env->pc;
         } else if (test_feature(env, SW64_FEATURE_CORE4)) {
-            for (i = 0; i < 31; i++)
+            for (i = 0; i < 30; i++) {
 		regs->c4_regs.r[i] = env->ir[i];
+            }
+            cpu->k_vcb[44] = env->ir[30];
 
             /* Using for guest kernel debugging */
 	    if ((env->pc & 0x2) == 0) {
