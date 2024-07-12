@@ -576,6 +576,42 @@ static void acpi_dsdt_add_gpio(Aml *scope, const MemMapEntry *gpio_memmap,
 
 }
 
+static void acpi_dsdt_add_misc_platform(Aml *scope, SW64MachineState *vms)
+{
+    Aml *method, *dev;
+    Aml *pkg, *pkg0, *pkg1;
+
+    dev = aml_device("MIS0");
+    aml_append(dev, aml_name_decl("_HID", aml_string("SUNW0200")));
+    aml_append(dev, aml_name_decl("_UID", aml_int(0)));
+
+    pkg1 = aml_package(0x2);
+
+    pkg0 = aml_package(0x2);
+    aml_append(pkg0, aml_string("sunway,spbu_base"));
+    aml_append(pkg0, aml_int(vms->memmap[VIRT_SPBU].base));
+    aml_append(pkg1, pkg0);
+
+    pkg0 = aml_package(0x2);
+    aml_append(pkg0, aml_string("sunway,intpu_base"));
+    aml_append(pkg0, aml_int(vms->memmap[VIRT_INTPU].base));
+    aml_append(pkg1, pkg0);
+
+    pkg = aml_package(0x2);
+    aml_append(pkg, aml_touuid("DAFFD814-6EBA-4D8C-8A91-BC9BBF4AA301"));
+    aml_append(pkg, pkg1);
+    aml_append(dev, aml_name_decl("_DSD", pkg));
+
+    method = aml_method("_STA", 0, AML_NOTSERIALIZED);
+    aml_append(method, aml_return(aml_int(0xF)));
+
+    method = aml_method("_PXM", 0, AML_SERIALIZED);
+    aml_append(method, aml_return(aml_int(0x0)));
+    aml_append(dev, method);
+
+    aml_append(scope, dev);
+}
+
 /* DSDT */
 static void
 build_dsdt(GArray *table_data, BIOSLinker *linker, SW64MachineState *vms)
@@ -609,6 +645,8 @@ build_dsdt(GArray *table_data, BIOSLinker *linker, SW64MachineState *vms)
                       (irqmap[VIRT_GPIO] + SW64_MCU_GSI_BASE));
 
     acpi_dsdt_add_power_button(scope);
+
+    acpi_dsdt_add_misc_platform(scope, vms);
 
     aml_append(dsdt, scope);
 
