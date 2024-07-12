@@ -192,6 +192,23 @@ static const MemoryRegionOps intpu_ops = {
         },
 };
 
+static void create_fdt_misc_platform(CORE3MachineState *c3ms)
+{
+    char *nodename;
+    MachineState *ms = MACHINE(c3ms);
+
+    nodename = g_strdup_printf("/soc/misc_platform@0");
+    qemu_fdt_add_subnode(ms->fdt, nodename);
+    qemu_fdt_setprop_string(ms->fdt, nodename,
+                            "compatible", "sunway,misc-platform");
+    qemu_fdt_setprop_cell(ms->fdt, nodename, "numa-node-id", 0);
+    qemu_fdt_setprop_sized_cells(ms->fdt, nodename, "sunway,spbu_base",
+                                 2, c3ms->memmap[VIRT_MCU].base);
+    qemu_fdt_setprop_sized_cells(ms->fdt, nodename, "sunway,intpu_base",
+                                 2, c3ms->memmap[VIRT_INTPU].base);
+    g_free(nodename);
+}
+
 static void core3_create_fdt(CORE3MachineState *c3ms)
 {
     uint32_t intc_phandle;
@@ -270,6 +287,7 @@ static void core3_create_fdt(CORE3MachineState *c3ms)
         qemu_fdt_setprop_string(ms->fdt, "/soc/serial0@8801",
                                 "status", "okay");
     }
+        create_fdt_misc_platform(c3ms);
 }
 
 static void core3_cpus_init(MachineState *ms)

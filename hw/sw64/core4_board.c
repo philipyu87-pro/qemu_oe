@@ -431,6 +431,23 @@ static void core4_create_numa_fdt(CORE4MachineState *c4ms)
     core4_add_distance_map_node(ms);
 }
 
+static void create_fdt_misc_platform(CORE4MachineState *c4ms)
+{
+    char *nodename;
+    MachineState *ms = MACHINE(c4ms);
+
+    nodename = g_strdup_printf("/soc/misc_platform@0");
+    qemu_fdt_add_subnode(ms->fdt, nodename);
+    qemu_fdt_setprop_string(ms->fdt, nodename,
+                            "compatible", "sunway,misc-platform");
+    qemu_fdt_setprop_cell(ms->fdt, nodename, "numa-node-id", 0);
+    qemu_fdt_setprop_sized_cells(ms->fdt, nodename, "sunway,spbu_base",
+                                 2, c4ms->memmap[VIRT_SPBU].base);
+    qemu_fdt_setprop_sized_cells(ms->fdt, nodename, "sunway,intpu_base",
+                                 2, c4ms->memmap[VIRT_INTPU].base);
+    g_free(nodename);
+}
+
 static void core4_create_fdt(CORE4MachineState *c4ms)
 {
     uint32_t intc_phandle;
@@ -530,8 +547,8 @@ static void core4_create_fdt(CORE4MachineState *c4ms)
         qemu_fdt_setprop_string(ms->fdt, "/soc/misc0@8036", "status", "okay");
 
         create_fdt_clk(c4ms);
-
         core4_create_numa_fdt(c4ms);
+        create_fdt_misc_platform(c4ms);
     }
 
 update_bootargs:
