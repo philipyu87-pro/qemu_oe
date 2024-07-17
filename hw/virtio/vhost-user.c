@@ -516,8 +516,8 @@ static int vhost_user_set_log_base(struct vhost_dev *dev, uint64_t base,
     size_t fd_num = 0;
     bool shmfd = virtio_has_feature(dev->protocol_features,
                                     VHOST_USER_PROTOCOL_F_LOG_SHMFD);
-    // bool reply_supported = virtio_has_feature(dev->protocol_features,
-    //                                           VHOST_USER_PROTOCOL_F_REPLY_ACK);
+    bool reply_supported = virtio_has_feature(dev->protocol_features,
+                                              VHOST_USER_PROTOCOL_F_REPLY_ACK);
     int ret;
     VhostUserMsg msg = {
         .hdr.request = VHOST_USER_SET_LOG_BASE,
@@ -527,9 +527,9 @@ static int vhost_user_set_log_base(struct vhost_dev *dev, uint64_t base,
         .hdr.size = sizeof(msg.payload.log),
     };
 
-    // if (shmfd && reply_supported) {
-    //     msg.hdr.flags |= VHOST_USER_NEED_REPLY_MASK;
-    // }
+    if (shmfd && reply_supported) {
+        msg.hdr.flags |= VHOST_USER_NEED_REPLY_MASK;
+    }
 
     if (shmfd && log->fd != -1) {
         fds[fd_num++] = log->fd;
@@ -540,9 +540,8 @@ static int vhost_user_set_log_base(struct vhost_dev *dev, uint64_t base,
         return ret;
     }
 
-    // if (shmfd && (msg.hdr.flags & VHOST_USER_NEED_REPLY_MASK)) {
-        // msg.hdr.flags &= ~VHOST_USER_NEED_REPLY_MASK;
-    if (shmfd) {
+    if (shmfd && (msg.hdr.flags & VHOST_USER_NEED_REPLY_MASK)) {
+        msg.hdr.flags &= ~VHOST_USER_NEED_REPLY_MASK;
         msg.hdr.size = 0;
         ret = vhost_user_read(dev, &msg);
         if (ret < 0) {
