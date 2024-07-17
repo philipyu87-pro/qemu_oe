@@ -541,7 +541,6 @@ static int vhost_user_set_log_base(struct vhost_dev *dev, uint64_t base,
     }
 
     if (shmfd && (msg.hdr.flags & VHOST_USER_NEED_REPLY_MASK)) {
-        msg.hdr.flags &= ~VHOST_USER_NEED_REPLY_MASK;
         msg.hdr.size = 0;
         ret = vhost_user_read(dev, &msg);
         if (ret < 0) {
