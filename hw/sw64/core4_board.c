@@ -13,8 +13,6 @@
 #include "hw/irq.h"
 #include "net/net.h"
 #include "hw/usb.h"
-#include "hw/ide/pci.h"
-#include "hw/ide/ahci.h"
 #include "sysemu/numa.h"
 #include "sysemu/kvm.h"
 #include "hw/pci/msi.h"
@@ -30,8 +28,6 @@
 
 #define DOMAIN_ID_SHIFT                 12
 #define CORE_ID_SHIFT                   0
-
-#define MAX_IDE_BUS 2
 
 static unsigned long coreonlines[4];
 

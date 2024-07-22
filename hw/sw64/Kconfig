@@ -8,7 +8,6 @@ config CORE3
     select SMBIOS
     select VIRTIO_MMIO
     select SERIAL
-    select IDE_CMD646
     select ISA_BUS
     select PCKBD
     select MSI_NONBROKEN
@@ -23,7 +22,6 @@ config CORE4
     select SMBIOS
     select VIRTIO_MMIO
     select SERIAL
-    select IDE_CMD646
     select ISA_BUS
     select PCKBD
     select MSI_NONBROKEN
