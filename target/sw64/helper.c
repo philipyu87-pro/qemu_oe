@@ -31,13 +31,14 @@ static target_ulong ldq_phys_clear(CPUState *cs, target_ulong phys)
 
 static int get_sw64_physical_address(CPUSW64State *env, target_ulong addr,
                                 int prot_need, int mmu_idx, target_ulong *pphys,
-                                int *pprot)
+                                int *pprot, target_ulong *page_size)
 {
     CPUState *cs = CPU(sw64_env_get_cpu(env));
     target_ulong phys = 0;
     int prot = 0;
     int ret = MM_K_ACV;
-    target_ulong L1pte, L2pte, L3pte, L4pte;
+    target_ulong page_offset = 0;
+    target_ulong L1pte, L2pte, L3pte, pte;
     target_ulong pt = 0, index = 0, pte_pfn_s = 0;
 
     if (((addr >> 28) & 0xffffffff8) == 0xffffffff8) {
@@ -114,27 +115,37 @@ do_pgmiss:
     pt = L3pte >> pte_pfn_s << TARGET_PAGE_BITS;
 
     index = (addr >> TARGET_PAGE_BITS) & ((1 << TARGET_LEVEL_BITS)-1);
-    L4pte = ldq_phys_clear(cs, pt + index * 8) & PTE_MASK;
-    if ((L4pte & PTE_VALID) == 0) {
-        ret = MM_K_TNV;
-        goto exit;
+
+    target_ulong page_granularity = (L3pte >> 5) & 0x3;
+    if (page_granularity != 0) {
+        pte = L3pte;
+        *page_size = 1 << 23;
+        page_offset = addr & 0x7fe000;
+    } else {
+        *page_size = TARGET_PAGE_SIZE;
+        page_offset = 0;
+        pte = ldq_phys_clear(cs, pt + index * 8) & PTE_MASK;
+        if ((pte & PTE_VALID) == 0) {
+            ret = MM_K_TNV;
+            goto exit;
+        }
     }
 #if PAGE_READ != 1 || PAGE_WRITE != 2 || PAGE_EXEC != 4
 #error page bits out of date
 #endif
 
     /* Check access violations.  */
-    if ((L4pte & PTE_FOR) == 0) {
+    if ((pte & PTE_FOR) == 0) {
         prot |= PAGE_READ | PAGE_EXEC;
     }
-    if ((L4pte & PTE_FOW) == 0) {
+    if ((pte & PTE_FOW) == 0) {
         prot |= PAGE_WRITE;
     }
 
     /* Check fault-on-operation violations.  */
-    prot &= ~(L4pte >> 1);
+    prot &= ~(pte >> 1);
 
-    phys = (L4pte >> pte_pfn_s << TARGET_PAGE_BITS);
+    phys = (pte >> pte_pfn_s << TARGET_PAGE_BITS) + page_offset;
 
     if (unlikely((prot & prot_need) == 0)) {
         ret = (prot_need & PAGE_EXEC
@@ -160,6 +171,8 @@ bool sw64_cpu_tlb_fill(CPUState *cs, vaddr address, int size,
     CPUSW64State *env = &cpu->env;
     target_ulong phys;
     int prot, fail, DVA = 0;
+    target_ulong page_size = TARGET_PAGE_SIZE;
+
     if (test_feature(env, SW64_FEATURE_CORE3)) {
         DVA = C3_DVA;
     } else if (test_feature(env, SW64_FEATURE_CORE4)){
@@ -174,7 +187,8 @@ bool sw64_cpu_tlb_fill(CPUState *cs, vaddr address, int size,
     }
 
 do_pgmiss:
-    fail = get_sw64_physical_address(env, address, 1 << access_type, mmu_idx, &phys, &prot);
+    fail = get_sw64_physical_address(env, address, 1 << access_type, mmu_idx,
+                                    &phys, &prot, &page_size);
     if (unlikely(fail >= 0)) {
 	if (probe) {
 	    return false;
@@ -192,7 +206,7 @@ do_pgmiss:
     }
 done:
     tlb_set_page(cs, address & TARGET_PAGE_MASK, phys & TARGET_PAGE_MASK, prot,
-                 mmu_idx, TARGET_PAGE_SIZE);
+                mmu_idx, page_size);
     return true;
 }
 
@@ -201,6 +215,7 @@ hwaddr sw64_cpu_get_phys_page_debug(CPUState *cs, vaddr addr)
     SW64CPU *cpu = SW64_CPU(cs);
     CPUSW64State *env = &cpu->env;
     target_ulong phys;
+    target_ulong page_size = TARGET_PAGE_SIZE;
     int prot, fail;
     int mmu_index = cpu_mmu_index(env, 0);
     if (mmu_index == MMU_PHYS_IDX) {
@@ -211,7 +226,8 @@ hwaddr sw64_cpu_get_phys_page_debug(CPUState *cs, vaddr addr)
         goto done;
     }
 do_pgmiss:
-    fail = get_sw64_physical_address(&cpu->env, addr, 1, mmu_index, &phys, &prot);
+    fail = get_sw64_physical_address(&cpu->env, addr, 1, mmu_index,
+                                    &phys, &prot, &page_size);
 done:
     return (fail >= 0 ? -1 : phys);
 }
