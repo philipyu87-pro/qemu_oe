@@ -20,12 +20,10 @@
 #include "sysemu/kvm.h"
 #include "sysemu/reset.h"
 #include "sysemu/rtc.h"
-#include "hw/ide.h"
 #include "hw/char/serial.h"
 #include "hw/pci/msi.h"
 #include "hw/firmware/smbios.h"
 #include "hw/nvram/fw_cfg.h"
-#include "hw/ide/ahci.h"
 #include "qemu/cutils.h"
 #include "ui/console.h"
 #include "hw/sw64/core.h"
@@ -35,7 +33,6 @@
 #include "sysemu/device_tree.h"
 #include <libfdt.h>
 
-#define MAX_SATA_PORTS 6
 #define SW_PIN_TO_IRQ 16
 #define SW_FDT_BASE 0x2d00000ULL
 #define SW_BIOS_BASE 0x2f00000ULL
@@ -601,19 +598,12 @@ void sw64_new_cpu(const char *name, int64_t arch_id, Error **errp)
 void sw64_create_pcie(BoardState *bs, PCIBus *b, PCIHostState *phb)
 {
     int i;
-    PCIDevice *ahci;
-    DriveInfo *hd[MAX_SATA_PORTS];
 
     for (i = 0; i < nb_nics; i++) {
         pci_nic_init_nofail(&nd_table[i], b, "e1000", NULL);
     }
 
     pci_vga_init(b);
-
-    ahci = pci_create_simple_multifunction(b, PCI_DEVFN(0x1f, 0), TYPE_ICH9_AHCI);
-    g_assert(MAX_SATA_PORTS == ahci_get_num_ports(ahci));
-    ide_drive_get(hd, ahci_get_num_ports(ahci));
-    ahci_ide_create_devs(ahci, hd);
 
     bs->serial_irq = qemu_allocate_irq(serial_set_irq, bs, 12);
     if (serial_hd(0)) {

@@ -13,7 +13,6 @@
 #include "sysemu/sysemu.h"
 #include "sysemu/kvm.h"
 #include "sysemu/reset.h"
-#include "hw/ide.h"
 #include "hw/char/serial.h"
 #include "qemu/cutils.h"
 #include "ui/console.h"
@@ -323,7 +322,7 @@ static void core4_machine_class_init(ObjectClass *oc, void *data)
 
     mc->desc = "CORE4 BOARD";
     mc->init = core4_init;
-    mc->block_default_type = IF_IDE;
+    mc->block_default_type = IF_VIRTIO;
     mc->max_cpus = MAX_CPUS_CORE4;
     mc->no_cdrom = 1;
     mc->pci_allow_0_address = true;

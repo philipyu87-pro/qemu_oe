@@ -12,8 +12,6 @@
 #include "hw/irq.h"
 #include "net/net.h"
 #include "hw/usb.h"
-#include "hw/ide/pci.h"
-#include "hw/ide/ahci.h"
 #include "sysemu/numa.h"
 #include "sysemu/kvm.h"
 #include "sysemu/cpus.h"
@@ -31,8 +29,6 @@
 #define CORE3_CORES_MASK		0x3ff
 #define CORE3_THREADS_SHIFT		20
 #define CORE3_THREADS_MASK		0xfff
-
-#define MAX_IDE_BUS 2
 
 static const MemMapEntry memmap[] = {
     [VIRT_PCIE_MMIO] =          {     0xe0000000,     0x20000000 },
