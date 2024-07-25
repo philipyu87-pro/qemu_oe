@@ -5,6 +5,8 @@
 
 #define __KVM_HAVE_GUEST_DEBUG
 
+#define KVM_DIRTY_LOG_PAGE_OFFSET 64
+
 /*
  * for KVM_GET_REGS and KVM_SET_REGS
  */
