@@ -2945,6 +2945,7 @@ typedef struct ARMCPRegUserSpaceInfo {
 
 void modify_arm_cp_regs(ARMCPRegInfo *regs, const ARMCPRegUserSpaceInfo *mods);
 int modify_arm_vcpu_regs_for_phytium_v(ARMCPU *cpu);
+bool check_compatibility_for_phytium(ARMCPU *cpu);
 
 /* CPWriteFn that can be used to implement writes-ignored behaviour */
 void arm_cp_write_ignore(CPUARMState *env, const ARMCPRegInfo *ri,
