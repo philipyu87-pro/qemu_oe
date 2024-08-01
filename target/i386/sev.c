@@ -3668,7 +3668,25 @@ sev_snp_guest_set_guest_visible_workarounds(Object *obj, const char *value,
 {
     SevSnpGuestState *sev_snp_guest = SEV_SNP_GUEST(obj);
     struct kvm_sev_snp_launch_start *start = &sev_snp_guest->kvm_start_conf;
-    g_autofree guchar *blob;
+#if 0
+#if (__GNUC__ * 10000 + __GNUC_MINOR__ * 100 + __GNUC_PATCHLEVEL__) >= 120100
+    g_autofree guchar *blob ;
+#else
+    g_autofree guchar *blob = NULL;
+#endif
+#endif 
+
+#if (__GNUC__ > 12) || \
+    (__GNUC__ == 12 && __GNUC_MINOR__ > 1) || \
+    (__GNUC__ == 12 && __GNUC_MINOR__ == 1 && __GNUC_PATCHLEVEL__ >= 0)
+    
+    g_autofree guchar *blob ;
+#else
+
+    g_autofree guchar *blob = NULL;
+
+#endif
+ 
     gsize len;
 
     g_free(sev_snp_guest->guest_visible_workarounds);
@@ -3814,7 +3832,24 @@ sev_snp_guest_set_host_data(Object *obj, const char *value, Error **errp)
 {
     SevSnpGuestState *sev_snp_guest = SEV_SNP_GUEST(obj);
     struct kvm_sev_snp_launch_finish *finish = &sev_snp_guest->kvm_finish_conf;
+#if 0
+#if (__GNUC__ * 10000 + __GNUC_MINOR__ * 100 + __GNUC_PATCHLEVEL__) >= 120100
     g_autofree guchar *blob;
+#else
+    g_autofree guchar *blob = NULL;
+#endif
+#endif 
+
+#if (__GNUC__ > 12) || \
+    (__GNUC__ == 12 && __GNUC_MINOR__ > 1) || \
+    (__GNUC__ == 12 && __GNUC_MINOR__ == 1 && __GNUC_PATCHLEVEL__ >= 0)
+
+    g_autofree guchar *blob ;
+#else
+
+    g_autofree guchar *blob = NULL;
+
+#endif
     gsize len;
 
     g_free(sev_snp_guest->host_data);
@@ -3867,7 +3902,7 @@ sev_snp_guest_class_init(ObjectClass *oc, void *data)
     object_class_property_add_bool(oc, "author-key-enabled",
                                    sev_snp_guest_get_author_key_enabled,
                                    sev_snp_guest_set_author_key_enabled);
-    object_class_property_add_bool(oc, "vcek-required",
+    object_class_property_add_bool(oc, "vcek-disabled",
                                    sev_snp_guest_get_vcek_disabled,
                                    sev_snp_guest_set_vcek_disabled);
     object_class_property_add_str(oc, "host-data",
