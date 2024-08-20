@@ -239,48 +239,48 @@ static void acpi_dsdt_add_pci(Aml *scope, uint32_t irq, SW64MachineState *vms)
     pkg1 = aml_package(0x9);
 
     pkg0 = aml_package(0x2);
-    aml_append(pkg0, aml_string("sw64,rc_config_base"));
+    aml_append(pkg0, aml_string("sunway,rc-config-base"));
     aml_append(pkg0, aml_int(0x0));
     aml_append(pkg1, pkg0);
 
     pkg0 = aml_package(0x2);
-    aml_append(pkg0, aml_string("sw64,ep_config_base"));
+    aml_append(pkg0, aml_string("sunway,ep-config-base"));
     aml_append(pkg0, aml_int(vms->memmap[VIRT_PCIE_CFG].base));
     aml_append(pkg1, pkg0);
 
     pkg0 = aml_package(0x2);
-    aml_append(pkg0, aml_string("sw64,ep_mem_32_base"));
+    aml_append(pkg0, aml_string("sunway,ep-mem-32-base"));
     aml_append(pkg0, aml_int(vms->memmap[VIRT_PCIE_IO_BASE].base
                              | vms->memmap[VIRT_PCIE_MMIO].base));
     aml_append(pkg1, pkg0);
 
     pkg0 = aml_package(0x2);
-    aml_append(pkg0, aml_string("sw64,ep_mem_64_base"));
+    aml_append(pkg0, aml_string("sunway,ep-mem-64-base"));
     aml_append(pkg0, aml_int(vms->memmap[VIRT_HIGH_PCIE_MMIO].base));
     aml_append(pkg1, pkg0);
 
     pkg0 = aml_package(0x2);
-    aml_append(pkg0, aml_string("sw64,ep_io_base"));
+    aml_append(pkg0, aml_string("sunway,ep-io-base"));
     aml_append(pkg0, aml_int(vms->memmap[VIRT_PCIE_PIO].base));
     aml_append(pkg1, pkg0);
 
     pkg0 = aml_package(0x2);
-    aml_append(pkg0, aml_string("sw64,piu_ior0_base"));
+    aml_append(pkg0, aml_string("sunway,piu-ior0-base"));
     aml_append(pkg0, aml_int(0x0));
     aml_append(pkg1, pkg0);
 
     pkg0 = aml_package(0x2);
-    aml_append(pkg0, aml_string("sw64,piu_ior1_base"));
+    aml_append(pkg0, aml_string("sunway,piu-ior1-base"));
     aml_append(pkg0, aml_int(0x0));
     aml_append(pkg1, pkg0);
 
     pkg0 = aml_package(0x2);
-    aml_append(pkg0, aml_string("sw64,rc_index"));
+    aml_append(pkg0, aml_string("sunway,rc-index"));
     aml_append(pkg0, aml_int(0));
     aml_append(pkg1, pkg0);
 
     pkg0 = aml_package(0x2);
-    aml_append(pkg0, aml_string("sw64,pcie_io_base"));
+    aml_append(pkg0, aml_string("sunway,pcie-io-base"));
     aml_append(pkg0, aml_int(vms->memmap[VIRT_PCIE_IO_BASE].base));
     aml_append(pkg1, pkg0);
 

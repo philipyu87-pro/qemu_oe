@@ -216,7 +216,7 @@ static void create_fdt_clk(CORE4MachineState *c4ms)
 
     nodename = g_strdup_printf("/soc/clocks/mclk");
     qemu_fdt_add_subnode(ms->fdt, nodename);
-    qemu_fdt_setprop_string(ms->fdt, nodename, "compatible", "sw64,mclk");
+    qemu_fdt_setprop_string(ms->fdt, nodename, "compatible", "sunway,mclk");
     qemu_fdt_setprop_cell(ms->fdt, nodename, "clock-frequency", mclk_hz);
     qemu_fdt_setprop_cell(ms->fdt, nodename, "#clock-cells", 0x0);
     qemu_fdt_setprop_string(ms->fdt, nodename, "clock-output-names", "mclk");
@@ -224,7 +224,7 @@ static void create_fdt_clk(CORE4MachineState *c4ms)
 
     nodename = g_strdup_printf("/soc/clocks/extclk");
     qemu_fdt_add_subnode(ms->fdt, nodename);
-    qemu_fdt_setprop_string(ms->fdt, nodename, "compatible", "sw64,extclk");
+    qemu_fdt_setprop_string(ms->fdt, nodename, "compatible", "sunway,extclk");
     qemu_fdt_setprop_cell(ms->fdt, nodename, "clock-frequency", 0x0);
     qemu_fdt_setprop_cell(ms->fdt, nodename, "#clock-cells", 0x0);
     qemu_fdt_setprop_string(ms->fdt, nodename, "clock-output-names", "extclk");
@@ -397,12 +397,13 @@ static void core4_add_cpu_node(CORE4MachineState *c4ms)
             qemu_fdt_setprop_cell(ms->fdt, nodename, "numa-node-id",
             ms->possible_cpus->cpus[cpu].props.node_id);
         }
-        qemu_fdt_setprop_sized_cells(ms->fdt, nodename, "sw64,boot_flag_address",
-                        1, 0x0, 1, c4ms->memmap[VIRT_BOOT_FLAG].base);
+        qemu_fdt_setprop_sized_cells(ms->fdt, nodename,
+                                     "sw64,boot_flag_address", 1, 0x0, 1,
+                                     c4ms->memmap[VIRT_BOOT_FLAG].base);
         qemu_fdt_setprop_cell(ms->fdt, nodename, "reg", __cpu_to_rcid[cpu]);
         qemu_fdt_setprop_string(ms->fdt, nodename, "device_type", "cpu");
         qemu_fdt_setprop_string(ms->fdt, nodename,
-                        "compatible", "sw64,junzhang");
+                                "compatible", "sunway,junzhang");
         qemu_fdt_setprop_cell(ms->fdt, nodename, "phandle",
                               qemu_fdt_alloc_phandle(ms->fdt));
 
@@ -476,6 +477,54 @@ static void create_fdt_misc_platform(CORE4MachineState *c4ms)
     g_free(nodename);
 }
 
+static void create_fdt_pcie_controller(CORE4MachineState *c4ms)
+{
+    MachineState *ms = MACHINE(c4ms);
+    char *nodename;
+
+    nodename = g_strdup_printf("/soc/pcie@8800");
+    qemu_fdt_add_subnode(ms->fdt, nodename);
+    qemu_fdt_setprop_string(ms->fdt, nodename, "compatible", "sunway,pcie");
+    qemu_fdt_setprop_cell(ms->fdt, nodename, "#address-cells", 0x3);
+    qemu_fdt_setprop_cell(ms->fdt, nodename, "#size-cells", 0x2);
+    qemu_fdt_setprop_string(ms->fdt, nodename, "device_type", "pci");
+    qemu_fdt_setprop_cell(ms->fdt, nodename, "numa-node-id", 0);
+    qemu_fdt_setprop_sized_cells(ms->fdt, nodename, "reg",
+                                 2, 0x880600000000, 2, 0x100000000);
+    qemu_fdt_setprop_string(ms->fdt, nodename, "reg-names", "ecam");
+    qemu_fdt_setprop_sized_cells(ms->fdt, nodename, "sunway,rc-config-base",
+                                 1, 0x8805, 1, 0x0);
+    qemu_fdt_setprop_sized_cells(ms->fdt, nodename, "sunway,ep-config-base",
+                                 2, c4ms->memmap[VIRT_PCIE_CFG].base);
+    qemu_fdt_setprop_sized_cells(ms->fdt, nodename, "sunway,ep-mem-32-base",
+                                 2, c4ms->memmap[VIRT_PCIE_IO_BASE].base);
+    qemu_fdt_setprop_sized_cells(ms->fdt, nodename, "sunway,ep-mem-64-base",
+                                 2, c4ms->memmap[VIRT_HIGH_PCIE_MMIO].base);
+    qemu_fdt_setprop_sized_cells(ms->fdt, nodename, "sunway,ep-io-base",
+                                 2, c4ms->memmap[VIRT_PCIE_PIO].base);
+    qemu_fdt_setprop_sized_cells(ms->fdt, nodename, "sunway,piu-ior0-base",
+                                 2, 0x880200000000);
+    qemu_fdt_setprop_sized_cells(ms->fdt, nodename, "sunway,piu-ior1-base",
+                                 2, 0x880300000000);
+    qemu_fdt_setprop_sized_cells(ms->fdt, nodename, "sunway,rc-index", 2, 0x0);
+    qemu_fdt_setprop_sized_cells(ms->fdt, nodename, "sunway,pcie-io-base",
+                                 2, c4ms->memmap[VIRT_PCIE_IO_BASE].base);
+    qemu_fdt_setprop_sized_cells(ms->fdt, nodename, "bus-range", 2, 0xff);
+    qemu_fdt_setprop_sized_cells(ms->fdt, nodename, "ranges",
+                                 1, FDT_PCI_RANGE_IOPORT, 2, 0,
+                                 2, c4ms->memmap[VIRT_PCIE_PIO].base,
+                                 2, c4ms->memmap[VIRT_PCIE_PIO].size,
+                                 1, FDT_PCI_RANGE_MMIO, 2,
+                                 c4ms->memmap[VIRT_PCIE_MMIO].base,
+                                 2, 0x8800e0000000, 2, 0x20000000,
+                                 1, 0x43000000, 2,
+                                 c4ms->memmap[VIRT_HIGH_PCIE_MMIO].base,
+                                 2, c4ms->memmap[VIRT_HIGH_PCIE_MMIO].base,
+                                 2, c4ms->memmap[VIRT_HIGH_PCIE_MMIO].size);
+
+    qemu_fdt_setprop_string(ms->fdt, nodename, "status", "okay");
+}
+
 static void core4_create_fdt(CORE4MachineState *c4ms)
 {
     uint32_t intc_phandle;
@@ -503,8 +552,8 @@ static void core4_create_fdt(CORE4MachineState *c4ms)
             exit(1);
         }
 
-        qemu_fdt_setprop_string(ms->fdt, "/", "compatible", "sunway,chip4");
-        qemu_fdt_setprop_string(ms->fdt, "/", "model", "chip4");
+        qemu_fdt_setprop_string(ms->fdt, "/", "compatible", "sunway,junzhang");
+        qemu_fdt_setprop_string(ms->fdt, "/", "model", "junzhang");
         qemu_fdt_setprop_cell(ms->fdt, "/", "#address-cells", 0x2);
         qemu_fdt_setprop_cell(ms->fdt, "/", "#size-cells", 0x2);
 
@@ -577,6 +626,8 @@ static void core4_create_fdt(CORE4MachineState *c4ms)
         create_fdt_clk(c4ms);
         core4_create_numa_fdt(c4ms);
         create_fdt_misc_platform(c4ms);
+        create_fdt_pcie_controller(c4ms);
+
     }
 
 update_bootargs:
