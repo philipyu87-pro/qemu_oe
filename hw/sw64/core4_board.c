@@ -548,9 +548,11 @@ static void core4_create_fdt(CORE4MachineState *c4ms)
     }
 
 update_bootargs:
-    if (ms->kernel_cmdline) {
+    if (ms->kernel_filename) {
         qemu_fdt_setprop_string(ms->fdt, "/chosen", "bootargs", ms->kernel_cmdline);
-    }
+    } else
+        qemu_fdt_setprop_string(ms->fdt, "/chosen", "bootargs", "pcie_ports=native");
+
 }
 
 static void core4_cpus_init(MachineState *ms)
