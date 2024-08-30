@@ -122,8 +122,12 @@ static void sw64_cpu_realizefn(DeviceState *dev, Error **errp)
 
 static void sw64_cpu_disas_set_info(CPUState *cs, disassemble_info *info)
 {
-    info->mach = bfd_mach_sw_64_core3;
-    info->print_insn = print_insn_sw_64;
+    CPUSW64State *env = cs->env_ptr;
+    if (test_feature(env, SW64_FEATURE_CORE3))
+        info->mach = bfd_mach_sw64_core3;
+    else if(test_feature(env, SW64_FEATURE_CORE4))
+        info->mach = bfd_mach_sw64_core4;
+    info->print_insn = print_insn_sw64;
 }
 
 #include "fpu/softfloat.h"
@@ -136,6 +140,17 @@ static void core3_init(Object *obj)
     env->fpcr = 0x680e800000000000;
 #endif
     set_feature(env, SW64_FEATURE_CORE3);
+}
+
+static void core4_init(Object *obj)
+{
+    CPUState *cs = CPU(obj);
+    CPUSW64State *env = cs->env_ptr;
+#ifdef CONFIG_USER_ONLY
+    env->fpcr = 0x680e800000000000;
+    parallel_cpus = true;
+#endif
+    set_feature(env, SW64_FEATURE_CORE4);
 }
 
 static ObjectClass *sw64_cpu_class_by_name(const char *cpu_model)
@@ -164,7 +179,7 @@ bool sw64_cpu_has_work(CPUState *cs)
      * wake up by hard interrupt, timer, ii, mail or mchk.
      */
     return cs->interrupt_request & (CPU_INTERRUPT_HARD | CPU_INTERRUPT_TIMER |
-                                    CPU_INTERRUPT_II0| CPU_INTERRUPT_MCHK);
+                                    CPU_INTERRUPT_II0 | CPU_INTERRUPT_MCHK);
 }
 
 static void sw64_cpu_initfn(Object *obj)
@@ -253,7 +268,8 @@ static void sw64_cpu_class_init(ObjectClass *oc, void *data)
     CPUClass *cc = CPU_CLASS(oc);
     SW64CPUClass *scc = SW64_CPU_CLASS(oc);
 
-    device_class_set_parent_realize(dc, sw64_cpu_realizefn, &scc->parent_realize);
+    device_class_set_parent_realize(dc, sw64_cpu_realizefn,
+                                   &scc->parent_realize);
     device_class_set_parent_reset(dc, sw64_cpu_reset, &scc->parent_reset);
     device_class_set_props(dc, sw64_cpu_properties);
 
@@ -280,6 +296,10 @@ static const SW64CPUInfo sw64_cpus[] =
     {
         .name = "core3",
         .initfn = core3_init,
+    },
+    {
+        .name = "core4",
+        .initfn = core4_init,
     },
     {
         .name = NULL

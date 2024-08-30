@@ -1,5 +1,8 @@
 /*
- * sw_64-dis.c -- Disassemble Sw_64 CORE3 instructions
+ * sw64-dis.c -- Disassemble SW64 instructions
+ * Copyright (C) 1996-2015 Free Software Foundation, Inc.
+ * Contributed by Richard Henderson <rth@tamu.edu>,
+ * patterned after the PPC opcode handling written by Ian Lance Taylor.
  *
  * This file is part of libopcodes.
  *
@@ -24,7 +27,7 @@
 
 #undef MAX
 
-struct sw_64_opcode {
+struct sw64_opcode {
     /* The opcode name. */
     const char *name;
 
@@ -52,17 +55,18 @@ struct sw_64_opcode {
 /* The table itself is sorted by major opcode number, and is otherwise
    in the order in which the disassembler should consider
    instructions. */
-extern const struct sw_64_opcode sw_64_opcodes[];
-extern const unsigned sw_64_num_opcodes;
+extern const struct sw64_opcode sw64_opcodes[];
+extern const unsigned sw64_num_opcodes;
 
-/* Values defined for the flags field of a struct sw_64_opcode. */
+/* Values defined for the flags field of a struct sw64_opcode. */
 
 /* CPU Availability */
-#define SW_OPCODE_BASE		0x0001  /* Base architecture insns. */
-#define SW_OPCODE_CORE3	0x0002  /* Core3 private insns. */
+#define SW_OPCODE_BASE      	0x0001  /* Base architecture insns. */
+#define SW_OPCODE_CORE3    	0x0002  /* Core3 private insns. */
+#define SW_OPCODE_CORE4    	0x0004  /* Core4 private insns. */
 #define SW_LITOP(i)		(((i) >> 26) & 0x3D)
 
-#define SW_OPCODE_NOHMCODE      (~(SW_OPCODE_BASE|SW_OPCODE_CORE3))
+#define SW_OPCODE_NOHMCODE        (~(SW_OPCODE_BASE|SW_OPCODE_CORE3|SW_OPCODE_CORE4))
 
 /* A macro to extract the major opcode from an instruction. */
 #define SW_OP(i)               (((i) >> 26) & 0x3F)
@@ -70,9 +74,9 @@ extern const unsigned sw_64_num_opcodes;
 /* The total number of major opcodes. */
 #define SW_NOPS                0x40
 
-/* The operands table is an array of struct sw_64_operand. */
+/* The operands table is an array of struct sw64_operand. */
 
-struct sw_64_operand {
+struct sw64_operand {
     /* The number of bits in the operand. */
     unsigned int bits : 5;
 
@@ -124,11 +128,11 @@ struct sw_64_operand {
 };
 
 /* Elements in the table are retrieved by indexing with values from
-   the operands field of the sw_64_opcodes table. */
+   the operands field of the sw64_opcodes table. */
 
-extern const struct sw_64_operand sw_64_operands[];
-extern const unsigned sw_64_num_operands;
-/* Values defined for the flags field of a struct sw_64_operand. */
+extern const struct sw64_operand sw64_operands[];
+extern const unsigned sw64_num_operands;
+/* Values defined for the flags field of a struct sw64_operand. */
 
 /* Mask for selecting the type for typecheck purposes */
 #define SW_OPERAND_TYPECHECK_MASK					\
@@ -224,11 +228,6 @@ extern const unsigned sw_64_num_operands;
 #define SW_REG_GP	29
 #define SW_REG_SP	30
 #define SW_REG_ZERO	31
-
-enum bfd_reloc_code_real {
-    BFD_RELOC_23_PCREL_S2,
-    BFD_RELOC_SW_64_HINT
-};
 
 static unsigned insert_rba(unsigned insn, int value ATTRIBUTE_UNUSED,
         const char **errmsg ATTRIBUTE_UNUSED)
@@ -328,6 +327,20 @@ static int extract_bdisp(unsigned insn, int *invalid ATTRIBUTE_UNUSED)
     return 4 * (((insn & 0x1FFFFF) ^ 0x100000) - 0x100000);
 }
 
+static unsigned
+insert_bdisp26 (unsigned insn, int value, const char **errmsg)
+{
+    if (errmsg != (const char **)NULL && (value & 3))
+        *errmsg = "branch operand unaligned";
+    return insn | ((value / 4) & 0x3FFFFFF);
+}
+
+static int
+extract_bdisp26 (unsigned insn, int *invalid ATTRIBUTE_UNUSED)
+{
+    return 4 * (((insn & 0x3FFFFFF) ^ 0x2000000) - 0x2000000);
+}
+
 /* The hint field of a JMP/JSR insn. */
 /* sw use 16 bits hint disp. */
 static unsigned insert_jhint(unsigned insn, int value, const char **errmsg)
@@ -342,23 +355,9 @@ static int extract_jhint(unsigned insn, int *invalid ATTRIBUTE_UNUSED)
     return 4 * (((insn & 0xFFFF) ^ 0x8000) - 0x8000);
 }
 
-/* The hint field of an CORE3 HW_JMP/JSR insn. */
-
-static unsigned insert_sw4hwjhint(unsigned insn, int value, const char **errmsg)
-{
-    if (errmsg != (const char **)NULL && (value & 3))
-        *errmsg = "jump hint unaligned";
-    return insn | ((value / 4) & 0x1FFF);
-}
-
-static int extract_sw4hwjhint(unsigned insn, int *invalid ATTRIBUTE_UNUSED)
-{
-    return 4 * (((insn & 0x1FFF) ^ 0x1000) - 0x1000);
-}
-
 /* The operands table. */
 
-const struct sw_64_operand sw_64_operands[] = {
+const struct sw64_operand sw64_operands[] = {
     /* The fields are bits, shift, insert, extract, flags */
     /* The zero index is used to indicate end-of-list */
 #define UNUSED		0
@@ -439,7 +438,7 @@ const struct sw_64_operand sw_64_operands[] = {
 
     /* The signed "23-bit" aligned displacement of Branch format insns. */
 #define BDISP		(MDISP + 1)
-    { 21, 0, BFD_RELOC_23_PCREL_S2,
+    { 21, 0, -BDISP,
         SW_OPERAND_RELATIVE, insert_bdisp, extract_bdisp },
 
     /* The 26-bit hmcode function for sys_call and sys_call / b. */
@@ -449,7 +448,7 @@ const struct sw_64_operand sw_64_operands[] = {
     /* sw jsr/ret insntructions has no function bits. */
     /* The optional signed "16-bit" aligned displacement of the JMP/JSR hint. */
 #define JMPHINT		(HMFN + 1)
-    { 16, 0, BFD_RELOC_SW_64_HINT,
+    { 16, 0, -JMPHINT,
         SW_OPERAND_RELATIVE | SW_OPERAND_DEFAULT_ZERO | SW_OPERAND_NOOVERFLOW,
         insert_jhint, extract_jhint },
 
@@ -467,8 +466,6 @@ const struct sw_64_operand sw_64_operands[] = {
 #define HWINDEX		(HWDISP + 1)
     { 16, 0, -HWINDEX, SW_OPERAND_UNSIGNED, 0, 0 },
 
-    /* The 13-bit branch hint for the core3 hw_jmp/jsr (pal1e) insn. */
-
     /* for the third operand of ternary operands integer insn. */
 #define R3              (HWINDEX + 1)
     { 5, 5, 0, SW_OPERAND_IR, 0, 0 },
@@ -477,14 +474,21 @@ const struct sw_64_operand sw_64_operands[] = {
     { 5, 5, 0, SW_OPERAND_FPR, 0, 0 },
     /* sw simd settle instruction lit */
 #define FMALIT          (F3 + 1)
-    { 5,  5, -FMALIT, SW_OPERAND_UNSIGNED, 0, 0 },    //V1.1
+    { 5,  5, -FMALIT, SW_OPERAND_UNSIGNED, 0, 0 },
 #define RPIINDEX        (FMALIT + 1)
     { 8, 0, -RPIINDEX, SW_OPERAND_UNSIGNED, 0, 0 },
 #define ATMDISP         (RPIINDEX + 1)
     { 12, 0, -ATMDISP, SW_OPERAND_SIGNED, 0, 0 },
+#define DISP13          (ATMDISP + 1)
+    { 13, 13, -DISP13, SW_OPERAND_SIGNED, 0, 0 },
+#define BDISP26         (DISP13 + 1)
+    { 26, 0, 222,
+        SW_OPERAND_RELATIVE, insert_bdisp26, extract_bdisp26 },
+#define DPFTH           (BDISP26  + 1)
+    { 5, 21, -DPFTH, SW_OPERAND_UNSIGNED, 0, 0 }
 };
 
-const unsigned sw_64_num_operands = sizeof(sw_64_operands) / sizeof(*sw_64_operands);
+const unsigned sw64_num_operands = sizeof(sw64_operands) / sizeof(*sw64_operands);
 
 /* Macros used to form opcodes. */
 
@@ -574,6 +578,7 @@ const unsigned sw_64_num_operands = sizeof(sw_64_operands) / sizeof(*sw_64_opera
 /* Abbreviations for instruction subsets. */
 #define BASE            SW_OPCODE_BASE
 #define CORE3           SW_OPCODE_CORE3
+#define CORE4           SW_OPCODE_CORE4
 
 /* Common combinations of arguments. */
 #define ARG_NONE        { 0 }
@@ -584,7 +589,7 @@ const unsigned sw_64_num_operands = sizeof(sw_64_operands) / sizeof(*sw_64_opera
 #define ARG_MEM		{ RA, MDISP, PRB }
 #define ARG_FMEM	{ FA, MDISP, PRB }
 #define ARG_OPR		{ RA, RB, DRC1 }
-
+#define ARG_OPRCAS	{ RA, RB, RC }
 #define ARG_OPRL	{ RA, LIT, DRC1 }
 #define ARG_OPRZ1	{ ZA, RB, DRC1 }
 #define ARG_OPRLZ1	{ ZA, LIT, RC }
@@ -598,6 +603,7 @@ const unsigned sw_64_num_operands = sizeof(sw_64_operands) / sizeof(*sw_64_opera
 #define ARG_FMAL        { FA,FB,FMALIT, DFC1 }
 #define ARG_ATMEM       { RA, ATMDISP, PRB }
 #define ARG_VUAMEM      { FA, ATMDISP, PRB }
+#define ARG_DISP13      { DISP13, RC }
 
 /* The opcode table.
 
@@ -623,7 +629,7 @@ const unsigned sw_64_num_operands = sizeof(sw_64_operands) / sizeof(*sw_64_opera
    Otherwise, it is sorted by major opcode and minor function code.
    */
 
-const struct sw_64_opcode sw_64_opcodes[] = {
+const struct sw64_opcode sw64_opcodes[] = {
     { "sys_call/b",     PCD(0x00,0x00), BASE, ARG_PCD },
     { "sys_call",       PCD(0x00,0x01), BASE, ARG_PCD },
 
@@ -636,15 +642,20 @@ const struct sw_64_opcode sw_64_opcodes[] = {
     { "bsr",            BRA(0x05), BASE, ARG_BRA },
     { "memb",           MFC(0x06,0x0000), BASE, ARG_NONE },
     { "imemb",          MFC(0x06,0x0001), BASE, ARG_NONE },
+    { "wmemb",          MFC(0x06,0x0002), CORE4, ARG_NONE },
     { "rtc",            MFC(0x06,0x0020), BASE, { RA, ZB } },
     { "rtc",            MFC(0x06,0x0020), BASE, { RA, RB } },
-    { "rcid",           MFC(0x06,0x0040), BASE, { RA , ZB} },
+    { "rcid",           MFC(0x06,0x0040), BASE, { RA, ZB} },
     { "halt",           MFC(0x06,0x0080), BASE, { ZA, ZB } },
     { "rd_f",           MFC(0x06,0x1000), CORE3, { RA, ZB } },
     { "wr_f",           MFC(0x06,0x1020), CORE3, { RA, ZB } },
     { "rtid",           MFC(0x06,0x1040), BASE, { RA } },
-    { "pri_rcsr",       CSR(0x06,0xFE), CORE3, { RA, RPIINDEX ,ZB } },
-    { "pri_wcsr",       CSR(0x06,0xFF), CORE3, { RA, RPIINDEX ,ZB } },
+    { "pri_rcsr",       CSR(0x06,0xFE), CORE3, { RA, RPIINDEX, ZB } },
+    { "pri_wcsr",       CSR(0x06,0xFF), CORE3, { RA, RPIINDEX, ZB } },
+    { "csrrs",          CSR(0x06,0xFC), CORE4, { RA, RPIINDEX, RB } },
+    { "csrrc",          CSR(0x06,0xFD), CORE4, { RA, RPIINDEX, RB } },
+    { "csrr",           CSR(0x06,0xFE), CORE4, { RA, RPIINDEX, ZB } },
+    { "csrw",           CSR(0x06,0xFF), CORE4, { RA, RPIINDEX, ZB } },
     { "pri_ret",        PRIRET(0x07,0x0),   BASE,  { RA } },
     { "pri_ret/b",      PRIRET(0x07,0x1),   BASE,  { RA } },
     { "lldw",           ATMEM(0x08,0x0), BASE, ARG_ATMEM },
@@ -697,12 +708,22 @@ const struct sw_64_opcode sw_64_opcodes[] = {
     { "s8addl",         OPRL(0x12,0x0C), BASE, ARG_OPRL },
     { "s8subl",         OPR(0x10,0x0D), BASE, ARG_OPR },
     { "s8subl",         OPRL(0x12,0x0D), BASE, ARG_OPRL },
-    { "mulw",		    OPR(0x10,0x10), BASE, ARG_OPR },
-    { "mulw",		    OPRL(0x12,0x10), BASE, ARG_OPRL },
-    { "mull",		    OPR(0x10,0x18), BASE, ARG_OPR },
-    { "mull",		    OPRL(0x12,0x18), BASE, ARG_OPRL },
-    { "umulh",		    OPR(0x10,0x19), BASE, ARG_OPR },
-    { "umulh",		    OPRL(0x12,0x19), BASE, ARG_OPRL },
+    { "mulw",           OPR(0x10,0x10), BASE, ARG_OPR },
+    { "mulw",           OPRL(0x12,0x10), BASE, ARG_OPRL },
+    { "divw",           OPR(0x10,0x11), CORE4, ARG_OPR },
+    { "udivw",          OPR(0x10,0x12), CORE4, ARG_OPR },
+    { "remw",           OPR(0x10,0x13), CORE4, ARG_OPR },
+    { "uremw",          OPR(0x10,0x14), CORE4, ARG_OPR },
+    { "mull",           OPR(0x10,0x18), BASE, ARG_OPR },
+    { "mull",           OPRL(0x12,0x18), BASE, ARG_OPRL },
+    { "umulh",          OPR(0x10,0x19), BASE, ARG_OPR },
+    { "umulh",          OPRL(0x12,0x19), BASE, ARG_OPRL },
+    { "divl",           OPR(0x10,0x1A), CORE4, ARG_OPR },
+    { "udivl",          OPR(0x10,0x1B), CORE4, ARG_OPR },
+    { "reml",           OPR(0x10,0x1C), CORE4, ARG_OPR },
+    { "ureml",          OPR(0x10,0x1D), CORE4, ARG_OPR },
+    { "addpi",          OPR(0x10,0x1E), CORE4, ARG_DISP13 },
+    { "addpis",         OPR(0x10,0x1F), CORE4, ARG_DISP13 },
     { "cmpeq",          OPR(0x10,0x28), BASE, ARG_OPR },
     { "cmpeq",          OPRL(0x12,0x28), BASE, ARG_OPRL },
     { "cmplt",          OPR(0x10,0x29), BASE, ARG_OPR },
@@ -713,7 +734,10 @@ const struct sw_64_opcode sw_64_opcodes[] = {
     { "cmpult",         OPRL(0x12,0x2B), BASE, ARG_OPRL },
     { "cmpule",         OPR(0x10,0x2C), BASE, ARG_OPR },
     { "cmpule",         OPRL(0x12,0x2C), BASE, ARG_OPRL },
-
+    { "sbt",            OPR(0x10,0x2D), CORE4, ARG_OPR },
+    { "sbt",            OPRL(0x12,0x2D), CORE4, ARG_OPRL },
+    { "cbt",            OPR(0x10,0x2E), CORE4, ARG_OPR },
+    { "cbt",            OPRL(0x12,0x2E), CORE4, ARG_OPRL },
     { "and",            OPR(0x10,0x38), BASE, ARG_OPR },
     { "and",            OPRL(0x12,0x38),BASE, ARG_OPRL },
     { "bic",            OPR(0x10,0x39), BASE, ARG_OPR },
@@ -742,7 +766,22 @@ const struct sw_64_opcode sw_64_opcodes[] = {
     { "inshw",          OPRL(0x12,0x46),BASE, ARG_OPRL },
     { "inshl",          OPR(0x10,0x47), BASE, ARG_OPR },
     { "inshl",          OPRL(0x12,0x47),BASE, ARG_OPRL },
-
+    { "slll",           OPR(0x10,0x48), CORE4, ARG_OPR },
+    { "slll",           OPRL(0x12,0x48),CORE4, ARG_OPRL },
+    { "srll",           OPR(0x10,0x49), CORE4, ARG_OPR },
+    { "srll",           OPRL(0x12,0x49),CORE4, ARG_OPRL },
+    { "sral",           OPR(0x10,0x4A), CORE4, ARG_OPR },
+    { "sral",           OPRL(0x12,0x4A),CORE4, ARG_OPRL },
+    { "roll",           OPR(0x10,0x4B), CORE4, ARG_OPR },
+    { "roll",           OPRL(0x12,0x4B),CORE4, ARG_OPRL },
+    { "sllw",           OPR(0x10,0x4C), CORE4, ARG_OPR },
+    { "sllw",           OPRL(0x12,0x4C),CORE4, ARG_OPRL },
+    { "srlw",           OPR(0x10,0x4D), CORE4, ARG_OPR },
+    { "srlw",           OPRL(0x12,0x4D),CORE4, ARG_OPRL },
+    { "sraw",           OPR(0x10,0x4E), CORE4, ARG_OPR },
+    { "sraw",           OPRL(0x12,0x4E),CORE4, ARG_OPRL },
+    { "rolw",           OPR(0x10,0x4F), CORE4, ARG_OPR },
+    { "rolw",           OPRL(0x12,0x4F),CORE4, ARG_OPRL },
     { "sll",            OPR(0x10,0x48), BASE, ARG_OPR },
     { "sll",            OPRL(0x12,0x48),BASE, ARG_OPRL },
     { "srl",            OPR(0x10,0x49), BASE, ARG_OPR },
@@ -768,6 +807,11 @@ const struct sw_64_opcode sw_64_opcodes[] = {
     { "ctpop",          OPR(0x10,0x58), BASE, ARG_OPRZ1 },
     { "ctlz",           OPR(0x10,0x59), BASE, ARG_OPRZ1 },
     { "cttz",           OPR(0x10,0x5A), BASE, ARG_OPRZ1 },
+    { "revbh",          OPR(0x10,0x5B), CORE4, ARG_OPRZ1 },
+    { "revbw",          OPR(0x10,0x5C), CORE4, ARG_OPRZ1 },
+    { "revbl",          OPR(0x10,0x5D), CORE4, ARG_OPRZ1 },
+    { "casw",           OPR(0x10,0x5E), CORE4, ARG_OPRCAS },
+    { "casl",           OPR(0x10,0x5F), CORE4, ARG_OPRCAS },
     { "masklb",         OPR(0x10,0x60), BASE, ARG_OPR },
     { "masklb",         OPRL(0x12,0x60),BASE, ARG_OPRL },
     { "masklh",         OPR(0x10,0x61), BASE, ARG_OPR },
@@ -851,6 +895,18 @@ const struct sw_64_opcode sw_64_opcodes[] = {
     { "setfpec1",       FP(0x18,0x55), BASE, ARG_NONE },
     { "setfpec2",       FP(0x18,0x56), BASE, ARG_NONE },
     { "setfpec3",       FP(0x18,0x57), BASE, ARG_NONE },
+    { "frecs",          FP(0x18,0x58), CORE4, ARG_FPZ1 },
+    { "frecd",          FP(0x18,0x59), CORE4, ARG_FPZ1 },
+    { "fris",           FP(0x18,0x5A), CORE4, ARG_FPZ1 },
+    { "fris_g",         FP(0x18,0x5B), CORE4, ARG_FPZ1 },
+    { "fris_p",         FP(0x18,0x5C), CORE4, ARG_FPZ1 },
+    { "fris_z",         FP(0x18,0x5D), CORE4, ARG_FPZ1 },
+    { "fris_n",         FP(0x18,0x5F), CORE4, ARG_FPZ1 },
+    { "frid",           FP(0x18,0x60), CORE4, ARG_FPZ1 },
+    { "frid_g",         FP(0x18,0x61), CORE4, ARG_FPZ1 },
+    { "frid_p",         FP(0x18,0x62), CORE4, ARG_FPZ1 },
+    { "frid_z",         FP(0x18,0x63), CORE4, ARG_FPZ1 },
+    { "frid_n",         FP(0x18,0x64), CORE4, ARG_FPZ1 },
     { "fmas",           FMA(0x19,0x00), BASE, ARG_FMA },
     { "fmad",           FMA(0x19,0x01), BASE, ARG_FMA },
     { "fmss",           FMA(0x19,0x02), BASE, ARG_FMA },
@@ -898,8 +954,34 @@ const struct sw_64_opcode sw_64_opcodes[] = {
     { "vaddl",          FP(0x1A,0x2E), BASE, ARG_FPL },
     { "vsubl",          FP(0x1A,0x0F), BASE, ARG_FP },
     { "vsubl",          FP(0x1A,0x2F), BASE, ARG_FPL },
+    { "vsllb",          FP(0x1A,0x10), CORE4, ARG_FP },
+    { "vsllb",          FP(0x1A,0x30), CORE4, ARG_FPL },
+    { "vsrlb",          FP(0x1A,0x11), CORE4, ARG_FP },
+    { "vsrlb",          FP(0x1A,0x31), CORE4, ARG_FPL },
+    { "vsrab",          FP(0x1A,0x12), CORE4, ARG_FP },
+    { "vsrab",          FP(0x1A,0x32), CORE4, ARG_FPL },
+    { "vrolb",          FP(0x1A,0x13), CORE4, ARG_FP },
+    { "vrolb",          FP(0x1A,0x33), CORE4, ARG_FPL },
+    { "vsllh",          FP(0x1A,0x14), CORE4, ARG_FP },
+    { "vsllh",          FP(0x1A,0x34), CORE4, ARG_FPL },
+    { "vsrlh",          FP(0x1A,0x15), CORE4, ARG_FP },
+    { "vsrlh",          FP(0x1A,0x35), CORE4, ARG_FPL },
+    { "vsrah",          FP(0x1A,0x16), CORE4, ARG_FP },
+    { "vsrah",          FP(0x1A,0x36), CORE4, ARG_FPL },
+    { "vrolh",          FP(0x1A,0x17), CORE4, ARG_FP },
+    { "vrolh",          FP(0x1A,0x37), CORE4, ARG_FPL },
     { "ctpopow",        FP(0x1A,0x18), BASE, { FA, ZB, DFC1 } },
     { "ctlzow",         FP(0x1A,0x19), BASE, { FA, ZB, DFC1 } },
+    { "vslll",          FP(0x1A,0x1A), CORE4, ARG_FP },
+    { "vslll",          FP(0x1A,0x3A), CORE4, ARG_FPL },
+    { "vsrll",          FP(0x1A,0x1B), CORE4, ARG_FP },
+    { "vsrll",          FP(0x1A,0x3B), CORE4, ARG_FPL },
+    { "vsral",          FP(0x1A,0x1C), CORE4, ARG_FP },
+    { "vsral",          FP(0x1A,0x3C), CORE4, ARG_FPL },
+    { "vroll",          FP(0x1A,0x1D), CORE4, ARG_FP },
+    { "vroll",          FP(0x1A,0x3D), CORE4, ARG_FPL },
+    { "vmaxb",          FP(0x1A,0x1E), CORE4, ARG_FP },
+    { "vminb",          FP(0x1A,0x1F), CORE4, ARG_FP },
     { "vucaddw",        FP(0x1A,0x40), BASE, ARG_FP },
     { "vucaddw",        FP(0x1A,0x60), BASE, ARG_FPL },
     { "vucsubw",        FP(0x1A,0x41), BASE, ARG_FP },
@@ -912,6 +994,32 @@ const struct sw_64_opcode sw_64_opcodes[] = {
     { "vucaddb",        FP(0x1A,0x64), BASE, ARG_FPL },
     { "vucsubb",        FP(0x1A,0x45), BASE, ARG_FP },
     { "vucsubb",        FP(0x1A,0x65), BASE, ARG_FPL },
+    { "sraow",          FP(0x1A,0x46), CORE4, ARG_FP },
+    { "sraow",          FP(0x1A,0x66), CORE4, ARG_FPL },
+    { "vsumw",          FP(0x1A,0x47), CORE4, ARG_FPZ1 },
+    { "vsuml",          FP(0x1A,0x48), CORE4, ARG_FPZ1 },
+    { "vcmpueqb",       FP(0x1A,0x4B), CORE4, ARG_FP },
+    { "vcmpueqb",       FP(0x1A,0x6B), CORE4, ARG_FPL },
+    { "vcmpugtb",       FP(0x1A,0x4C), CORE4, ARG_FP },
+    { "vcmpugtb",       FP(0x1A,0x6C), CORE4, ARG_FPL },
+    { "vmaxh",          FP(0x1A,0x50), CORE4, ARG_FP },
+    { "vminh",          FP(0x1A,0x51), CORE4, ARG_FP },
+    { "vmaxw",          FP(0x1A,0x52), CORE4, ARG_FP },
+    { "vminw",          FP(0x1A,0x53), CORE4, ARG_FP },
+    { "vmaxl",          FP(0x1A,0x54), CORE4, ARG_FP },
+    { "vminl",          FP(0x1A,0x55), CORE4, ARG_FP },
+    { "vumaxb",         FP(0x1A,0x56), CORE4, ARG_FP },
+    { "vuminb",         FP(0x1A,0x57), CORE4, ARG_FP },
+    { "vumaxh",         FP(0x1A,0x58), CORE4, ARG_FP },
+    { "vuminh",         FP(0x1A,0x59), CORE4, ARG_FP },
+    { "vumaxw",         FP(0x1A,0x5A), CORE4, ARG_FP },
+    { "vuminw",         FP(0x1A,0x5B), CORE4, ARG_FP },
+    { "vumaxl",         FP(0x1A,0x5C), CORE4, ARG_FP },
+    { "vuminl",         FP(0x1A,0x5D), CORE4, ARG_FP },
+    { "vsm3msw",        FP(0x1A,0x67), CORE4, ARG_FP },
+    { "vsm4key",        FP(0x1A,0x68), CORE4, ARG_FPL },
+    { "vsm4r",          FP(0x1A,0x69), CORE4, ARG_FP },
+    { "vbinvw",         FP(0x1A,0x6A), CORE4, ARG_FPZ1 },
     { "vadds",          FP(0x1A,0x80), BASE, ARG_FP },
     { "vaddd",          FP(0x1A,0x81), BASE, ARG_FP },
     { "vsubs",          FP(0x1A,0x82), BASE, ARG_FP },
@@ -929,6 +1037,33 @@ const struct sw_64_opcode sw_64_opcodes[] = {
     { "vcpys",          FP(0x1A,0x90), BASE, ARG_FP },
     { "vcpyse",         FP(0x1A,0x91), BASE, ARG_FP },
     { "vcpysn",         FP(0x1A,0x92), BASE, ARG_FP },
+    { "vsums",          FP(0x1A,0x93), CORE4, ARG_FPZ1 },
+    { "vsumd",          FP(0x1A,0x94), CORE4, ARG_FPZ1 },
+    { "vfcvtsd",        FP(0x1A,0x95), CORE4, ARG_FPZ1 },
+    { "vfcvtds",        FP(0x1A,0x96), CORE4, ARG_FPZ1 },
+    { "vfcvtls",        FP(0x1A,0x99), CORE4, ARG_FPZ1 },
+    { "vfcvtld",        FP(0x1A,0x9A), CORE4, ARG_FPZ1 },
+    { "vfcvtdl",        FP(0x1A,0x9B), CORE4, ARG_FPZ1 },
+    { "vfcvtdl_g",      FP(0x1A,0x9C), CORE4, ARG_FPZ1 },
+    { "vfcvtdl_p",      FP(0x1A,0x9D), CORE4, ARG_FPZ1 },
+    { "vfcvtdl_z",      FP(0x1A,0x9E), CORE4, ARG_FPZ1 },
+    { "vfcvtdl_n",      FP(0x1A,0x9F), CORE4, ARG_FPZ1 },
+    { "vfris",          FP(0x1A,0xA0), CORE4, ARG_FPZ1 },
+    { "vfris_g",        FP(0x1A,0xA1), CORE4, ARG_FPZ1 },
+    { "vfris_p",        FP(0x1A,0xA2), CORE4, ARG_FPZ1 },
+    { "vfris_z",        FP(0x1A,0xA3), CORE4, ARG_FPZ1 },
+    { "vfris_n",        FP(0x1A,0xA4), CORE4, ARG_FPZ1 },
+    { "vfrid",          FP(0x1A,0xA5), CORE4, ARG_FPZ1 },
+    { "vfrid_g",        FP(0x1A,0xA6), CORE4, ARG_FPZ1 },
+    { "vfrid_p",        FP(0x1A,0xA7), CORE4, ARG_FPZ1 },
+    { "vfrid_z",        FP(0x1A,0xA8), CORE4, ARG_FPZ1 },
+    { "vfrid_n",        FP(0x1A,0xA9), CORE4, ARG_FPZ1 },
+    { "vfrecs",         FP(0x1A,0xAA), CORE4, ARG_FPZ1 },
+    { "vfrecd",         FP(0x1A,0xAB), CORE4, ARG_FPZ1 },
+    { "vmaxs",          FP(0x1A,0xAC), CORE4, ARG_FP },
+    { "vmins",          FP(0x1A,0xAD), CORE4, ARG_FP },
+    { "vmaxd",          FP(0x1A,0xAE), CORE4, ARG_FP },
+    { "vmind",          FP(0x1A,0xAF), CORE4, ARG_FP },
     { "vmas",           FMA(0x1B,0x00), BASE, ARG_FMA },
     { "vmad",           FMA(0x1B,0x01), BASE, ARG_FMA },
     { "vmss",           FMA(0x1B,0x02), BASE, ARG_FMA },
@@ -958,6 +1093,19 @@ const struct sw_64_opcode sw_64_opcodes[] = {
     { "vshfw",          FMA(0x1B,0x27), BASE, ARG_FMA },
     { "vcons",          FMA(0x1B,0x28), BASE, ARG_FMA },
     { "vcond",          FMA(0x1B,0x29), BASE, ARG_FMA },
+    { "vinsb",          FMA(0x1B,0x2A), CORE4, ARG_FMAL },
+    { "vinsh",          FMA(0x1B,0x2B), CORE4, ARG_FMAL },
+    { "vinsectlh",      FMA(0x1B,0x2C), CORE4, ARG_FMA },
+    { "vinsectlw",      FMA(0x1B,0x2D), CORE4, ARG_FMA },
+    { "vinsectll",      FMA(0x1B,0x2E), CORE4, ARG_FMA },
+    { "vinsectlb",      FMA(0x1B,0x2F), CORE4, ARG_FMA },
+    { "vshfq",          FMA(0x1B,0x30), CORE4, ARG_FMAL },
+    { "vshfqb",         FMA(0x1B,0x31), CORE4, ARG_FMA },
+    { "vcpyb",          FMA(0x1B,0x32), CORE4, { FA, DFC1 }},
+    { "vcpyh",          FMA(0x1B,0x33), CORE4, { FA, DFC1 }},
+    { "vsm3r",          FMA(0x1B,0x34), CORE4, ARG_FMAL },
+    { "vfcvtsh",        FMA(0x1B,0x35), CORE4, ARG_FMAL },
+    { "vfcvths",        FMA(0x1B,0x36), CORE4, {FA, FMALIT, FC} },
     { "vldw_u",         ATMEM(0x1C,0x0), BASE, ARG_VUAMEM },
     { "vstw_u",         ATMEM(0x1C,0x1), BASE, ARG_VUAMEM },
     { "vlds_u",         ATMEM(0x1C,0x2), BASE, ARG_VUAMEM },
@@ -972,7 +1120,7 @@ const struct sw_64_opcode sw_64_opcodes[] = {
     { "vstd_uh",        ATMEM(0x1C,0xD), BASE, ARG_VUAMEM },
     { "vldd_nc",        ATMEM(0x1C,0xE), BASE, ARG_VUAMEM },
     { "vstd_nc",        ATMEM(0x1C,0xF), BASE, ARG_VUAMEM },
-
+    { "lbr",            BRA(0x1D), CORE4, { BDISP26 }},
     { "flushd",         MEM(0x20), BASE, ARG_PREFETCH },
     { "ldbu",           MEM(0x20), BASE, ARG_MEM },
     { "evictdg",        MEM(0x21), BASE, ARG_PREFETCH },
@@ -1022,7 +1170,7 @@ const struct sw_64_opcode sw_64_opcodes[] = {
     { "ldih",           MEM(0x3F), BASE, ARG_MEM },
 };
 
-const unsigned sw_64_num_opcodes = sizeof(sw_64_opcodes) / sizeof(*sw_64_opcodes);
+const unsigned sw64_num_opcodes = sizeof(sw64_opcodes) / sizeof(*sw64_opcodes);
 
 /* OSF register names. */
 
@@ -1050,19 +1198,19 @@ static const char * const vms_regnames[64] = {
     "F24", "F25", "F26", "F27", "F28", "F29", "F30", "FZ"
 };
 
-int print_insn_sw_64(bfd_vma memaddr, struct disassemble_info *info)
+int print_insn_sw64(bfd_vma memaddr, struct disassemble_info *info)
 {
-    static const struct sw_64_opcode *opcode_index[SW_NOPS + 1];
+    static const struct sw64_opcode *opcode_index[SW_NOPS + 1];
     const char * const * regnames;
-    const struct sw_64_opcode *opcode, *opcode_end;
+    const struct sw64_opcode *opcode, *opcode_end;
     const unsigned char *opindex;
     unsigned insn, op, isa_mask;
     int need_comma;
 
     /* Initialize the majorop table the first time through */
     if (!opcode_index[0]) {
-        opcode = sw_64_opcodes;
-        opcode_end = opcode + sw_64_num_opcodes;
+        opcode = sw64_opcodes;
+        opcode_end = opcode + sw64_num_opcodes;
 
         for (op = 0; op < SW_NOPS; ++op) {
             opcode_index[op] = opcode;
@@ -1083,9 +1231,12 @@ int print_insn_sw_64(bfd_vma memaddr, struct disassemble_info *info)
         regnames = osf_regnames;
     isa_mask = SW_OPCODE_NOHMCODE;
     switch (info->mach) {
-        case bfd_mach_sw_64_core3:
+        case bfd_mach_sw64_core3:
             isa_mask |= SW_OPCODE_BASE | SW_OPCODE_CORE3;
             break;
+	case bfd_mach_sw64_core4:
+	    isa_mask |= SW_OPCODE_BASE | SW_OPCODE_CORE4;
+	    break;
     }
 
     /* Read the insn into a host word */
@@ -1122,7 +1273,7 @@ int print_insn_sw_64(bfd_vma memaddr, struct disassemble_info *info)
         {
             int invalid = 0;
             for (opindex = opcode->operands; *opindex != 0; opindex++) {
-                const struct sw_64_operand *operand = sw_64_operands + *opindex;
+                const struct sw64_operand *operand = sw64_operands + *opindex;
                 if (operand->extract)
                     (*operand->extract) (insn, &invalid);
             }
@@ -1153,7 +1304,7 @@ found:
     {
         unsigned int truth;
         char tr[4];
-        truth=(SW_OP(insn) & 3) << 6;
+        truth = (SW_OP(insn) & 3) << 6;
         truth = truth | ((insn &  0xFC00) >> 10);
         sprintf(tr,"%x",truth);
         (*info->fprintf_func) (info->stream, "%s", tr);
@@ -1164,7 +1315,7 @@ found:
     /* Now extract and print the operands. */
     need_comma = 0;
     for (opindex = opcode->operands; *opindex != 0; opindex++) {
-        const struct sw_64_operand *operand = sw_64_operands + *opindex;
+        const struct sw64_operand *operand = sw64_operands + *opindex;
         int value;
 
         /* Operands that are marked FAKE are simply ignored.  We
