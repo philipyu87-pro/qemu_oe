@@ -24,6 +24,7 @@
 #include "sysemu/device_tree.h"
 #include "hw/core/cpu.h"
 #include "hw/qdev-core.h"
+#include "qapi/qapi-visit-common.h"
 
 #define C4_UEFI_BIOS_NAME "c4-uefi-bios-sw"
 
@@ -315,6 +316,28 @@ out:
     return;
 }
 
+bool sw64_is_acpi_enabled(CORE4MachineState *c4ms)
+{
+    return c4ms->acpi != ON_OFF_AUTO_OFF;
+}
+
+static void core4_get_acpi(Object *obj, Visitor *v, const char *name,
+                          void *opaque, Error **errp)
+{
+    CORE4MachineState *c4ms = CORE4_MACHINE(obj);
+    OnOffAuto acpi = c4ms->acpi;
+
+    visit_type_OnOffAuto(v, name, &acpi, errp);
+}
+
+static void core4_set_acpi(Object *obj, Visitor *v, const char *name,
+                          void *opaque, Error **errp)
+{
+    CORE4MachineState *c4ms = CORE4_MACHINE(obj);
+
+    visit_type_OnOffAuto(v, name, &c4ms->acpi, errp);
+}
+
 static void core4_machine_class_init(ObjectClass *oc, void *data)
 {
     MachineClass *mc = MACHINE_CLASS(oc);
@@ -339,6 +362,12 @@ static void core4_machine_class_init(ObjectClass *oc, void *data)
     hc->unplug_request = core4_machine_device_unplug_request_cb;
     hc->unplug = core4_machine_device_unplug_cb;
     mc->auto_enable_numa = true;
+
+    object_class_property_add(oc, "acpi", "OnOffAuto",
+                       core4_get_acpi, core4_set_acpi,
+                       NULL, NULL);
+    object_class_property_set_description(oc, "acpi",
+                       "Enable ACPI");
 }
 
 static void core4_machine_initfn(Object *obj)
@@ -347,6 +376,7 @@ static void core4_machine_initfn(Object *obj)
 
     c4ms->oem_id = g_strndup(SW_ACPI_BUILD_APPNAME6, 6);
     c4ms->oem_table_id = g_strndup(SW_ACPI_BUILD_APPNAME8, 8);
+    c4ms->acpi = ON_OFF_AUTO_AUTO;
 }
 
 static const TypeInfo core4_machine_info = {

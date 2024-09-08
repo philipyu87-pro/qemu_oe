@@ -74,6 +74,7 @@ struct CORE4MachineState {
     const MemMapEntry *memmap;
     const int *irqmap;
     int fdt_size;
+    OnOffAuto acpi;
 };
 
 #define TYPE_CORE4_MACHINE   MACHINE_TYPE_NAME("core4")
@@ -133,4 +134,5 @@ typedef struct boot_params {
 void core3_board_init(MachineState *machine);
 void core4_board_init(MachineState *machine);
 void sw64_acpi_setup(SW64MachineState *vms);
+bool sw64_is_acpi_enabled(CORE4MachineState *c4ms);
 #endif

@@ -819,7 +819,10 @@ void core4_board_init(MachineState *ms)
     core4ms->gpio_dev = create_sw64_gpio(core4ms);
 
     core4ms->bus = phb->bus;
-    sw64_acpi_setup((SW64MachineState *)core4ms);
+
+    if (sw64_is_acpi_enabled(core4ms)) {
+        sw64_acpi_setup((SW64MachineState *)core4ms);
+    }
 
     core4_virt_build_smbios(core4ms);
 }
