@@ -115,8 +115,14 @@ static void sw64_cpu_realizefn(DeviceState *dev, Error **errp)
     Error *local_err = NULL;
 #ifndef CONFIG_USER_ONLY
     SW64CPU *cpu = SW64_CPU(dev);
+    CPUSW64State *env = &cpu->env;
     MachineState *ms = MACHINE(qdev_get_machine());
     unsigned int max_cpus = ms->smp.max_cpus;
+
+    if (env->host_cpu_failed) {
+        error_setg(errp, "Failed to set host CPU features");
+        return;
+    }
 
     if (cpu->core_id > 0) {
         cpu_hot_id = cpu->core_id;
@@ -124,12 +130,12 @@ static void sw64_cpu_realizefn(DeviceState *dev, Error **errp)
             error_setg(&local_err, "error:"
                 "Cpu num must be less than max cpus and can not be 0!");
             error_propagate(errp, local_err);
-            return ;
+            return;
         }
         if (get_state_cpumask(cpu_hot_id)) {
             error_setg(&local_err, "error: Unable to add already online cpu!");
             error_propagate(errp, local_err);
-            return ;
+            return;
         }
     }
 #endif
@@ -295,7 +301,6 @@ static void sw64_cpu_initfn(Object *obj)
     CPUState *cs = CPU(obj);
     SW64CPU *cpu = SW64_CPU(obj);
     CPUSW64State *env = &cpu->env;
-
 #ifndef CONFIG_USER_ONLY
     env->flags = ENV_FLAG_HM_MODE;
 #else
@@ -444,6 +449,55 @@ static const SW64CPUInfo sw64_cpus[] =
     },
 };
 
+#if defined(CONFIG_KVM)
+static void sw64_host_cpu_class_init(ObjectClass *oc, void *data)
+{
+}
+
+static void sw64_host_cpu_initfn(Object *obj)
+{
+    SW64CPU *cpu = SW64_CPU(obj);
+    CPUSW64State *env = &cpu->env;
+    int ret;
+    unsigned int mode;
+    FILE *cpuinfo = fopen(CPUINFO_PATH, "r");
+    if (!cpuinfo) {
+        error_report("%s: cannot open cpuinfo path %s",
+                     __func__, CPUINFO_PATH);
+        env->host_cpu_failed = true;
+        return;
+    }
+
+    env->flags = ENV_FLAG_HM_MODE;
+    ret = sw64_parse_host_cpu_mode(cpuinfo, &mode);
+    if (ret < 0) {
+        env->host_cpu_failed = true;
+        goto cleanup;
+    }
+
+    if (mode == 3) {
+        set_feature(env, SW64_FEATURE_CORE3);
+    } else if (mode == 4) {
+        set_feature(env, SW64_FEATURE_CORE4);
+    } else {
+        error_report("%s: Get Invalid host cpu model!", __func__);
+        env->host_cpu_failed = true;
+    }
+
+cleanup:
+    fclose(cpuinfo);
+    cpuinfo = NULL;
+}
+
+static const TypeInfo host_sw64_cpu_type_info = {
+    .name = TYPE_SW64_HOST_CPU,
+    .parent = TYPE_SW64_CPU,
+    .instance_init = sw64_host_cpu_initfn,
+    .class_init = sw64_host_cpu_class_init,
+    .class_size = sizeof(SW64HostCPUClass),
+};
+#endif
+
 static void cpu_register(const SW64CPUInfo *info)
 {
     TypeInfo type_info = {
@@ -474,6 +528,10 @@ static void sw64_cpu_register_types(void)
     const SW64CPUInfo *info = sw64_cpus;
 
     type_register_static(&sw64_cpu_type_info);
+
+#if defined(CONFIG_KVM)
+    type_register_static(&host_sw64_cpu_type_info);
+#endif
 
     while (info->name) {
         cpu_register(info);

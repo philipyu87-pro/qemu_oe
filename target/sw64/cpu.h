@@ -64,6 +64,7 @@
 #define PHYS_ADDR_MASK 0xffffffffffff
 
 #define K_VCB_NUM 96
+#define CPUINFO_PATH "/proc/cpuinfo"
 
 typedef struct CPUArchState {
     uint64_t ir[32];
@@ -115,6 +116,7 @@ typedef struct CPUArchState {
     uint64_t sync_pendding_status;
     uint8_t vlenma_idxa;
     uint8_t stable;
+    bool host_cpu_failed;
 } CPUSW64State;
 #define SW64_FEATURE_CORE3  0x2
 #define SW64_FEATURE_CORE4  0x4

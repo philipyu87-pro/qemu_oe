@@ -644,12 +644,11 @@ void serial_set_irq(void *opaque, int irq, int level)
     cpu_interrupt(qemu_get_cpu(0), CPU_INTERRUPT_HARD);
 }
 
-void sw64_new_cpu(const char *name, int64_t arch_id, Error **errp)
+void sw64_new_cpu(MachineState *ms, int64_t arch_id, Error **errp)
 {
-    Object *cpu = NULL;
+    Object *cpu = object_new(MACHINE(ms)->cpu_type);
     Error *local_err = NULL;
 
-    cpu = object_new(name);
     object_property_set_uint(cpu, "core-id", arch_id, &local_err);
     object_property_set_bool(cpu, "realized", true, &local_err);
 

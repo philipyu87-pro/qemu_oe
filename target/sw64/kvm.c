@@ -24,6 +24,8 @@
 #include "hw/boards.h"
 #include "hw/sw64/core.h"
 #include "qemu/log.h"
+#include "exec/exec-all.h"
+#include "qapi/error.h"
 
 unsigned long core3_init_pc = 0xfff0000000011100;
 unsigned long core4_init_pc = 0xfff0000000011002;
@@ -45,29 +47,9 @@ int kvm_sw64_vcpu_init(CPUState *cs)
     return kvm_vcpu_ioctl(cs, KVM_SET_REGS, regs);
 }
 
-static void kvm_sw64_host_cpu_class_init(ObjectClass *oc, void *data)
-{
-}
-
-static void kvm_sw64_host_cpu_initfn(Object *obj)
-{
-}
-
-
-static const TypeInfo host_sw64_cpu_type_info = {
-    .name = TYPE_SW64_HOST_CPU,
-    .parent = TYPE_SW64_CPU,
-    .instance_init = kvm_sw64_host_cpu_initfn,
-    .class_init = kvm_sw64_host_cpu_class_init,
-    .class_size = sizeof(SW64HostCPUClass),
-};
-
 int kvm_arch_init(MachineState *ms, KVMState *s)
 {
     kvm_async_interrupts_allowed = true;
-
-    type_register_static(&host_sw64_cpu_type_info);
-
     return 0;
 }
 
@@ -410,5 +392,104 @@ void kvm_arch_accel_class_init(ObjectClass *oc)
 
 int kvm_arch_get_default_type(MachineState *ms)
 {
+    return 0;
+}
+
+static int
+get_str_ui(char const *s, char **end_ptr, int base, unsigned int *result)
+{
+    unsigned long long val;
+    char *p;
+    bool err = false;
+
+    errno = 0;
+    val = g_ascii_strtoull(s, &p, base);
+    /* This one's tricky.  We _want_ to allow "-1" as shorthand for
+     * UINT_MAX regardless of whether long is 32-bit or 64-bit.  But
+     * g_ascii_strtoull treats "-1" as ULLONG_MAX, and going from ullong back
+     * to uint differs depending on the size of uint.
+     */
+    if (memchr(s, '-', p - s)) {
+        if (-val > UINT_MAX) {
+            err = true;
+        } else {
+            val &= UINT_MAX;
+        }
+    }
+
+    err |= (errno || (!end_ptr && *p) || p == s || (unsigned int) val != val);
+    if (end_ptr) {
+        *end_ptr = p;
+    }
+    if (err) {
+        return -1;
+    }
+    *result = val;
+    return 0;
+}
+
+static int
+sw64_parse_host_cpu_mode_string(const char *str,
+                                const char *prefix,
+                                unsigned int *mode)
+{
+    char *p;
+    unsigned int ui;
+    /* If the string doesn't start with the expected prefix, then
+     * we're not looking at the right string and we should move on
+     */
+    if (!(strncmp(str, prefix, strlen(prefix)) == 0)) {
+        return 1;
+    }
+    /* Skip the prefix */
+    str += strlen(prefix);
+    /* Skip all whitespace */
+    while (g_ascii_isspace(*str)) {
+        str++;
+    }
+    if (*str == '\0') {
+        goto error;
+    }
+    /* Skip the colon. If anything but a colon is found, then we're
+     * not looking at the right string and we should move on
+     */
+    if (*str != ':') {
+        return 1;
+    }
+    str++;
+    /* Skip all whitespace */
+    while (g_ascii_isspace(*str)) {
+        str++;
+    }
+    if (*str == '\0') {
+        goto error;
+    }
+
+    if (get_str_ui(str, &p, 10, &ui) < 0 ||
+        (*p != '.' && *p != '\0' && !g_ascii_isspace(*p))) {
+        goto error;
+    }
+
+    *mode = ui;
+    return 0;
+
+error:
+    error_report("%s: Missing or invalid CPU variation in cpuinfo %s",
+                 __func__, CPUINFO_PATH);
+    return -1;
+}
+
+int
+sw64_parse_host_cpu_mode(FILE *cpuinfo, unsigned int *mode)
+{
+    const char *prefix = "cpu variation";
+    char line[1024];
+
+    while (fgets(line, sizeof(line), cpuinfo) != NULL) {
+        if (sw64_parse_host_cpu_mode_string(line, prefix, mode) < 0) {
+            return -1;
+        }
+    }
+
     return 0;
 }

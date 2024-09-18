@@ -52,7 +52,7 @@ void sw64_virt_build_smbios(FWCfgState *fw_cfg, const char *version);
 void sw64_board_set_irq(void *opaque, int irq, int level);
 int sw64_board_map_irq(PCIDevice *d, int irq_num);
 void serial_set_irq(void *opaque, int irq, int level);
-void sw64_new_cpu(const char *name, int64_t arch_id, Error **errp);
+void sw64_new_cpu(MachineState *ms, int64_t arch_id, Error **errp);
 void sw64_create_pcie(BoardState *bs, PCIBus *b, PCIHostState *phb);
 PCIINTxRoute sw64_route_intx_pin_to_irq(void *opaque, int pin);
 MemTxResult msi_write(void *opaque, hwaddr addr, uint64_t value,

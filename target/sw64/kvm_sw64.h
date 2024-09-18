@@ -53,4 +53,5 @@ typedef struct SW64HostCPUClass {
  * Returns: TRUE if the debug exception was handled.
  */
 bool kvm_sw64_handle_debug(CPUState *cs, struct kvm_debug_exit_arch *debug_exit);
+int sw64_parse_host_cpu_mode(FILE *cpuinfo, unsigned int *mode);
 #endif

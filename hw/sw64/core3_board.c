@@ -302,7 +302,7 @@ static void core3_cpus_init(MachineState *ms)
 
     possible_cpus = mc->possible_cpu_arch_ids(ms);
     for (i = 0; i < ms->smp.cpus; i++) {
-        sw64_new_cpu("core3-sw64-cpu", possible_cpus->cpus[i].arch_id, &error_fatal);
+        sw64_new_cpu(ms, possible_cpus->cpus[i].arch_id, &error_fatal);
     }
 }
 
