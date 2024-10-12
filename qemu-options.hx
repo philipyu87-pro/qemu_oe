@@ -2629,7 +2629,7 @@ SRST
 ERST
 
 DEF("no-acpi", 0, QEMU_OPTION_no_acpi,
-           "-no-acpi        disable ACPI\n", QEMU_ARCH_I386 | QEMU_ARCH_ARM)
+           "-no-acpi        disable ACPI\n", QEMU_ARCH_I386 | QEMU_ARCH_ARM | QEMU_ARCH_SW64)
 SRST
 ``-no-acpi``
     Disable ACPI (Advanced Configuration and Power Interface) support.
