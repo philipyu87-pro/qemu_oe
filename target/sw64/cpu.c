@@ -28,7 +28,9 @@
 #include "hw/qdev-properties.h"
 #include "sysemu/arch_init.h"
 #include "qapi/qapi-commands-machine-target.h"
+#if !defined(CONFIG_USER_ONLY)
 #include "hw/sw64/pm.h"
+#endif
 
 static void sw64_cpu_set_pc(CPUState *cs, vaddr value)
 {
@@ -115,11 +117,11 @@ static void sw64_machine_cpu_reset(void *opaque)
 
 static void sw64_cpu_realizefn(DeviceState *dev, Error **errp)
 {
-    SW64CPU *cpu = SW64_CPU(dev);
     CPUState *cs = CPU(dev);
     SW64CPUClass *scc = SW64_CPU_GET_CLASS(dev);
     Error *local_err = NULL;
-
+#ifndef CONFIG_USER_ONLY
+    SW64CPU *cpu = SW64_CPU(dev);
     MachineState *ms = MACHINE(qdev_get_machine());
     unsigned int max_cpus = ms->smp.max_cpus;
 
@@ -137,7 +139,7 @@ static void sw64_cpu_realizefn(DeviceState *dev, Error **errp)
             return ;
         }
     }
-
+#endif
 
     cpu_exec_realizefn(cs, &local_err);
     if (local_err != NULL) {
@@ -155,9 +157,9 @@ static void sw64_cpu_realizefn(DeviceState *dev, Error **errp)
 
 static void sw64_cpu_unrealizefn(DeviceState *dev)
 {
-    CPUState *cs = CPU(dev);
     SW64CPUClass *scc = SW64_CPU_GET_CLASS(dev);
 #ifndef CONFIG_USER_ONLY
+    CPUState *cs = CPU(dev);
     cpu_remove_sync(CPU(dev));
     qemu_unregister_reset(sw64_machine_cpu_reset, cs);
 #endif
@@ -252,7 +254,6 @@ static void core4_init(Object *obj)
     CPUSW64State *env = cpu_env(cs);
 #ifdef CONFIG_USER_ONLY
     env->fpcr = 0x680e800000000000;
-    parallel_cpus = true;
 #endif
     set_feature(env, SW64_FEATURE_CORE4);
 }

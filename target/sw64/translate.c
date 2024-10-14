@@ -1733,6 +1733,12 @@ static DisasJumpType gen_store_conditional(DisasContext *ctx, int ra, int rb,
     return DISAS_NEXT;
 }
 
+static void write_csr(int idx, TCGv va, CPUSW64State *env)
+{
+    TCGv_i64 tmp = tcg_constant_i64(idx);
+    gen_helper_write_csr(tcg_env, tmp, va);
+}
+
 static DisasJumpType gen_sys_call(DisasContext *ctx, int syscode)
 {
     if (syscode >= 0x80 && syscode <= 0xbf) {
@@ -1751,6 +1757,7 @@ static DisasJumpType gen_sys_call(DisasContext *ctx, int syscode)
             /* WRUNIQUE */
             tcg_gen_st_i64(ctx->ir[IDX_A0], tcg_env,
                            offsetof(CPUSW64State, unique));
+            write_csr(0xc7, ctx->ir[IDX_A0], ctx->env);
             break;
 #endif
         default:
@@ -1771,12 +1778,6 @@ static void read_csr(int idx, TCGv va)
 {
     TCGv_i64 tmp = tcg_constant_i64(idx);
     gen_helper_read_csr(va, tcg_env, tmp);
-}
-
-static void write_csr(int idx, TCGv va, CPUSW64State *env)
-{
-    TCGv_i64 tmp = tcg_constant_i64(idx);
-    gen_helper_write_csr(tcg_env, tmp, va);
 }
 
 static inline void ldx_set(DisasContext *ctx, int ra, int rb, int32_t disp12,
