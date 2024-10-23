@@ -43,7 +43,6 @@ file_backend_memory_alloc(HostMemoryBackend *backend, Error **errp)
     gchar *name;
 
     if (!backend->size) {
-        error_setg(errp, "can't create backend with size 0");
         return;
     }
     if (!fb->mem_path) {
