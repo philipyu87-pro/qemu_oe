@@ -9811,7 +9811,7 @@ static void add_cpreg_to_hashtable(ARMCPU *cpu, const ARMCPRegInfo *r,
     r2->name = memcpy(r2 + 1, name, name_len);
 
     /*
-     * Update fields to match the instantiation, overwiting wildcards
+     * Update fields to match the instantiation, overwriting wildcards
      * such as CP_ANY, ARM_CP_STATE_BOTH, or ARM_CP_SECSTATE_BOTH.
      */
     r2->cp = cp;
