@@ -45,7 +45,7 @@ typedef void(APIENTRY * t_VssFreeSnapshotProperties)(IN VSS_SNAPSHOT_PROP*);
 static t_CreateVssBackupComponents pCreateVssBackupComponents;
 static t_VssFreeSnapshotProperties pVssFreeSnapshotProperties;
 
-/* Variables used while applications and filesystes are frozen by VSS */
+/* Variables used while applications and filesystems are frozen by VSS */
 static struct QGAVSSContext {
     IVssBackupComponents *pVssbc;  /* VSS requester interface */
     IVssAsync *pAsyncSnapshot;     /* async info of VSS snapshot operation */

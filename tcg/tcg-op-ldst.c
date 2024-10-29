@@ -413,7 +413,7 @@ void tcg_gen_qemu_st_i64_chk(TCGv_i64 val, TCGTemp *addr, TCGArg idx,
 
 /*
  * Return true if @mop, without knowledge of the pointer alignment,
- * does not require 16-byte atomicity, and it would be adventagous
+ * does not require 16-byte atomicity, and it would be adventageous
  * to avoid a call to a helper function.
  */
 static bool use_two_i64_for_i128(MemOp mop)

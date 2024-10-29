@@ -856,7 +856,7 @@ enum {
     NM_ERETNC   = 0x01,
 };
 
-/* POOL32FxF_{0, 1} insturction pool */
+/* POOL32FxF_{0, 1} instruction pool */
 enum {
     NM_CFC1     = 0x40,
     NM_CTC1     = 0x60,
