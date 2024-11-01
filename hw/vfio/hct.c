@@ -30,6 +30,7 @@
 #include "hw/qdev-properties.h"
 
 #define MAX_CCP_CNT                  48
+#define DEF_CCP_CNT_MAX              16
 #define PAGE_SIZE                    4096
 #define HCT_SHARED_MEMORY_SIZE       (PAGE_SIZE * MAX_CCP_CNT)
 #define CCP_INDEX_BYTES              4
@@ -44,8 +45,10 @@
 
 #define HCT_SHARE_DEV                "/dev/hct_share"
 
-#define HCT_VERSION_STRING           "0.5"
 #define DEF_VERSION_STRING           "0.1"
+#define HCT_VERSION_STR_02           "0.2"
+#define HCT_VERSION_STR_05           "0.5"
+#define HCT_VERSION_STR_06           "0.6"
 #define VERSION_SIZE                 16
 
 #define HCT_SHARE_IOC_TYPE           'C'
@@ -65,13 +68,16 @@
 #define HCT_PASID_BAR_IDX            4
 
 #define PASID_OFFSET                 40
+#define HCT_PASID_MEM_GID_OFFSET     1024
 
 static volatile struct hct_data {
     int init;
     int hct_fd;
     unsigned long pasid;
+    unsigned long hct_shared_size;
     uint8_t *pasid_memory;
     uint8_t *hct_shared_memory;
+    uint8_t hct_version[VERSION_SIZE];
     uint8_t ccp_index[MAX_CCP_CNT];
     uint8_t ccp_cnt;
 } hct_data;
@@ -91,35 +97,87 @@ typedef struct HctDevState {
 } HCTDevState;
 
 struct hct_dev_ctrl {
-	unsigned char op;
-	unsigned char rsvd[3];
-	union {
-		unsigned char version[VERSION_SIZE];
-		struct {
-			unsigned long vaddr;
-			unsigned long iova;
-			unsigned long size;
-		};
-		unsigned int id;
-	};
+    unsigned char op;
+    unsigned char rsvd[3];
+    union {
+        unsigned char version[VERSION_SIZE];
+        unsigned int id;
+        unsigned int pasid;
+        struct {
+            unsigned long vaddr;
+            unsigned long iova;
+            unsigned long size;
+        };
+    };
 };
 
+enum MDEV_USED_TYPE {
+    MDEV_USED_FOR_HOST,
+    MDEV_USED_FOR_VM,
+    MDEV_USED_UNDEF
+};
+
+static int hct_get_sysfs_value(const char *path, int *val)
+{
+    FILE *fp = NULL;
+    char buf[CCP_INDEX_BYTES] = {0};
+    unsigned long v;
+
+    fp = fopen(path, "r");
+    if (!fp) {
+        error_report("fail to open %s, errno %d.\n", path, errno);
+        return -EINVAL;
+    }
+
+    if (fgets(buf, sizeof(buf), fp) == NULL) {
+        fclose(fp);
+        return -EINVAL;
+    }
+
+    if (1 != sscanf(buf, "%lu", &v)) {
+        fclose(fp);
+        return -EINVAL;
+    }
+
+    *val = (int)v;
+
+    fclose(fp);
+    return 0;
+}
+
+/*
+ * the memory layout of pasid_memory is as follows:
+ * offset -- 0              1024                            4096
+ * a page -- |pasid(8B) --- |gid(8B) ---                    |
+ */
 static int pasid_get_and_init(HCTDevState *state)
 {
+    void *base = (void *)hct_data.pasid_memory;
     struct hct_dev_ctrl ctrl;
+    unsigned long *gid = NULL;
     int ret;
 
     ctrl.op = HCT_SHARE_OP_GET_PASID;
-    ctrl.id = -1;
     ret = ioctl(hct_data.hct_fd, HCT_SHARE_OP, &ctrl);
     if (ret < 0) {
         ret = -errno;
-        error_report("GET_PASID fail: %d", -errno);
+        error_report("get pasid fail, errno: %d.", errno);
         goto out;
     }
 
-    *hct_data.pasid_memory = ctrl.id;
-    hct_data.pasid = ctrl.id;
+    hct_data.pasid = (unsigned long)ctrl.pasid;
+    *(unsigned long *)base = (unsigned long)ctrl.pasid;
+
+    ctrl.op = HCT_SHARE_OP_GET_ID;
+    ret = ioctl(hct_data.hct_fd, HCT_SHARE_OP, &ctrl);
+    if (ret < 0) {
+        ret = -errno;
+        error_report("get gid fail, errno: %d", errno);
+        goto out;
+    }
+
+    gid = (unsigned long *)((unsigned long)base + HCT_PASID_MEM_GID_OFFSET);
+    *(unsigned long *)gid = (unsigned long)ctrl.id;
 
 out:
     return ret;
@@ -275,40 +333,32 @@ static int hct_check_duplicated_index(int index)
 static int hct_get_ccp_index(HCTDevState *state)
 {
     char path[PATH_MAX] = {0};
-    char buf[CCP_INDEX_BYTES] = {0};
-    int fd;
-    int ret;
-    int ccp_index;
+    int mdev_used, index;
+
+    if (memcmp((void *)hct_data.hct_version, HCT_VERSION_STR_06,
+                                 sizeof(HCT_VERSION_STR_06)) >= 0) {
+        snprintf(path, PATH_MAX, "%s/vendor/use", state->vdev.sysfsdev);
+        if (hct_get_sysfs_value(path, &mdev_used)) {
+            error_report("get %s sysfs value fail.\n", path);
+            return -1;
+        } else if (mdev_used != MDEV_USED_FOR_VM) {
+            error_report("The value of file node(%s) is %d, should be MDEV_USED_FOR_VM(%d), pls check.\n",
+			    path, mdev_used, MDEV_USED_FOR_VM);
+            return -1;
+        }
+    }
 
     snprintf(path, PATH_MAX, "%s/vendor/id", state->vdev.sysfsdev);
-    fd = qemu_open_old(path, O_RDONLY);
-    if (fd < 0) {
-        error_report("open %s fail\n", path);
-        return -errno;
+    if (hct_get_sysfs_value(path, &index)) {
+        error_report("get %s sysfs value fail.\n", path);
+        return -1;
     }
 
-    ret = read(fd, buf, sizeof(buf));
-    if (ret < 0) {
-        ret = -errno;
-        error_report("read %s fail\n", path);
-        goto out;
-    }
+    if (hct_check_duplicated_index(index))
+        return -1;
 
-    if (1 != sscanf(buf, "%d", &ccp_index)) {
-         ret = -errno;
-         error_report("format addr %s fail\n", buf);
-         goto out;
-    }
-
-    if (!hct_check_duplicated_index(ccp_index)) {
-        state->sdev.shared_memory_offset = ccp_index;
-    } else {
-        ret = -1;
-    }
-
-out:
-    qemu_close(fd);
-    return ret;
+    state->sdev.shared_memory_offset = index;
+    return 0;
 }
 
 static int hct_api_version_check(void)
@@ -322,11 +372,17 @@ static int hct_api_version_check(void)
     if (ret < 0) {
         error_report("ret %d, errno %d: fail to get hct.ko version.\n", ret, errno);
         return -1;
-    } else if (memcmp(ctrl.version,  HCT_VERSION_STRING, sizeof(HCT_VERSION_STRING)) < 0) {
+    } else if (memcmp(ctrl.version,  HCT_VERSION_STR_02, sizeof(HCT_VERSION_STR_02)) < 0) {
         error_report("The hct.ko version is %s, please upgrade to version %s or higher.\n",
-			ctrl.version, HCT_VERSION_STRING);
+                      ctrl.version, HCT_VERSION_STR_02);
         return -1;
     }
+
+    memcpy((void *)hct_data.hct_version, (void *)ctrl.version, sizeof(hct_data.hct_version));
+    if (memcmp(ctrl.version,  HCT_VERSION_STR_05, sizeof(HCT_VERSION_STR_05)) < 0)
+        hct_data.hct_shared_size = PAGE_SIZE * DEF_CCP_CNT_MAX;
+    else
+        hct_data.hct_shared_size = HCT_SHARED_MEMORY_SIZE;
 
     return 0;
 }
@@ -335,7 +391,7 @@ static int hct_shared_memory_init(void)
 {
     int ret = 0;
 
-    hct_data.hct_shared_memory = mmap(NULL, HCT_SHARED_MEMORY_SIZE,
+    hct_data.hct_shared_memory = mmap(NULL, hct_data.hct_shared_size,
                                      PROT_READ | PROT_WRITE, MAP_SHARED,
                                      hct_data.hct_fd, 0);
     if (hct_data.hct_shared_memory == MAP_FAILED) {
@@ -438,7 +494,7 @@ static void hct_data_uninit(HCTDevState *state)
     }
 
     if (hct_data.hct_shared_memory) {
-        munmap((void *)hct_data.hct_shared_memory, HCT_SHARED_MEMORY_SIZE);
+        munmap((void *)hct_data.hct_shared_memory, hct_data.hct_shared_size);
         hct_data.hct_shared_memory = NULL;
     }
 
@@ -490,7 +546,7 @@ unmap_pasid_memory_exit:
     munmap(hct_data.pasid_memory, PAGE_SIZE);
 
 unmap_shared_memory_exit:
-    munmap((void *)hct_data.hct_shared_memory, HCT_SHARED_MEMORY_SIZE);
+    munmap((void *)hct_data.hct_shared_memory, hct_data.hct_shared_size);
 
 out:
     return ret;
