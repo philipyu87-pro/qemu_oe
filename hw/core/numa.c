@@ -629,6 +629,10 @@ static void numa_init_memdev_container(MachineState *ms, MemoryRegion *ram)
             continue;
         }
         MemoryRegion *seg = machine_consume_memdev(ms, backend);
+        if (seg == NULL)
+        {
+            continue;
+        }
         memory_region_add_subregion(ram, addr, seg);
         addr += size;
     }

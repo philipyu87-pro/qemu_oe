@@ -64,12 +64,6 @@ host_memory_backend_set_size(Object *obj, Visitor *v, const char *name,
     if (!visit_type_size(v, name, &value, errp)) {
         return;
     }
-    if (!value) {
-        error_setg(errp,
-                   "property '%s' of %s doesn't take value '%" PRIu64 "'",
-                   name, object_get_typename(obj), value);
-        return;
-    }
     backend->size = value;
 }
 
@@ -337,6 +331,9 @@ host_memory_backend_memory_complete(UserCreatable *uc, Error **errp)
             goto out;
         }
 
+        if (0 == backend->size) {
+            return;
+        }
         ptr = memory_region_get_ram_ptr(&backend->mr);
         sz = memory_region_size(&backend->mr);
 
