@@ -782,10 +782,10 @@ void core4_board_init(MachineState *ms)
                                 memmap[VIRT_PCIE_IO_BASE].base, &bs->mem_ep);
 
     memory_region_init_alias(&bs->mem_ep64, NULL, "mem_ep64", &bs->mem_ep,
-                             memmap[VIRT_PCIE_IO_BASE].base,
-                             memmap[VIRT_PCIE_IO_BASE].size);
+                             memmap[VIRT_HIGH_PCIE_MMIO].base,
+                             memmap[VIRT_HIGH_PCIE_MMIO].size);
     memory_region_add_subregion(get_system_memory(),
-                                memmap[VIRT_PCIE_IO_BASE].base, &bs->mem_ep64);
+                                memmap[VIRT_HIGH_PCIE_MMIO].base, &bs->mem_ep64);
 
     memory_region_init_io(&bs->io_ep, OBJECT(bs), &sw64_pci_ignore_ops, NULL,
                           "pci0-io-ep", memmap[VIRT_PCIE_PIO].size);
