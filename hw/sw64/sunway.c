@@ -616,8 +616,6 @@ void sw64_create_pcie(BoardState *bs, PCIBus *b, PCIHostState *phb)
                        bs->serial_irq, (1843200 >> 4), serial_hd(0),
                        DEVICE_LITTLE_ENDIAN);
     }
-
-    pci_create_simple(phb->bus, -1, "nec-usb-xhci");
 }
 
 void rtc_get_time(Object *obj, struct tm *current_tm, Error **errp)
