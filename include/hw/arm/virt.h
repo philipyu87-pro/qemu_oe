@@ -47,6 +47,8 @@
 /* See Linux kernel arch/arm64/include/asm/pvclock-abi.h */
 #define PVTIME_SIZE_PER_CPU 64
 
+#define VIRT_KAE_DEVIXE_ENABLED (virtcca_cvm_enabled())
+
 enum {
     VIRT_FLASH,
     VIRT_MEM,
@@ -66,6 +68,9 @@ enum {
     VIRT_FW_CFG,
     VIRT_PCIE,
     VIRT_PCIE_MMIO,
+#ifdef VIRT_KAE_DEVIXE_ENABLED
+    VIRT_KAE_DEVICE,
+#endif
     VIRT_PCIE_PIO,
     VIRT_PCIE_ECAM,
     VIRT_PLATFORM_BUS,
