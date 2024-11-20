@@ -47,6 +47,8 @@ static void core4_init(MachineState *machine)
     BOOT_PARAMS *sunway_boot_params = g_new0(BOOT_PARAMS, 1);
     char *hmcode_filename;
     uint64_t hmcode_entry, kernel_entry;
+    CPUState *cpu;
+    SW64CPU *sw64_cpu;
 
     core4_board_init(machine);
 
@@ -90,15 +92,13 @@ static void core4_init(MachineState *machine)
     /* Retained for forward compatibility */
     rom_add_blob_fixed("sunway_boot_params", (sunway_boot_params), 0x48, 0x90A100);
 
-    if (!kvm_enabled()) {
-        CPUState *cpu;
-        SW64CPU *sw64_cpu;
-        CPU_FOREACH(cpu) {
-            sw64_cpu = SW64_CPU(cpu);
+    CPU_FOREACH(cpu) {
+        sw64_cpu = SW64_CPU(cpu);
+        qemu_register_reset(main_cpu_reset, sw64_cpu);
+        if (!kvm_enabled()) {
             sw64_cpu->env.pc = hmcode_entry;
             sw64_cpu->env.hm_entry = hmcode_entry;
             sw64_cpu->env.csr[CID] = sw64_cpu->core_id;
-            qemu_register_reset(sw64_cpu_reset, sw64_cpu);
             if (sw64_cpu->core_id == 0) {
                 sw64_cpu->env.ir[16] = 0xA2024;
                 sw64_cpu->env.ir[17] = dtb_start_c4;

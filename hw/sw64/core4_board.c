@@ -19,6 +19,7 @@
 #include "sysemu/device_tree.h"
 #include "qemu/datadir.h"
 #include "hw/sw64/gpio.h"
+#include "sysemu/runstate.h"
 
 #define CORE4_MAX_CPUS_MASK             0x3ff
 #define CORE4_CORES_SHIFT               10
@@ -128,6 +129,13 @@ static void spbu_write(void *opaque, hwaddr addr, uint64_t val, unsigned size)
         return;
     }
 #endif
+
+    if (addr == 0x50000) {
+        if (val == 1)
+            qemu_system_shutdown_request(SHUTDOWN_CAUSE_GUEST_SHUTDOWN);
+        else
+            qemu_system_reset_request(SHUTDOWN_CAUSE_GUEST_RESET);
+    }
 }
 
 static const MemoryRegionOps spbu_ops = {

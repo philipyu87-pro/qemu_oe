@@ -40,7 +40,6 @@
 
 static uint64_t base_rtc;
 static uint64_t last_update;
-unsigned long dtb_start_c4;
 
 void sw64_init_rtc_base_info(void)
 {
@@ -248,12 +247,11 @@ const CPUArchIdList *sw64_possible_cpu_arch_ids(MachineState *ms)
     return ms->possible_cpus;
 }
 
-void sw64_cpu_reset(void *opaque)
+void main_cpu_reset(void *opaque)
 {
     SW64CPU *cpu = opaque;
 
-    if (!kvm_enabled())
-        cpu_reset(CPU(cpu));
+    cpu_reset(CPU(cpu));
 
     return;
 }

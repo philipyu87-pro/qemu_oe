@@ -38,6 +38,8 @@ static void core3_init(MachineState *machine)
     BOOT_PARAMS *sunway_boot_params = g_new0(BOOT_PARAMS, 1);
     char *hmcode_filename;
     uint64_t hmcode_entry, kernel_entry;
+    CPUState *cpu;
+    SW64CPU *sw64_cpu;
 
     if (kvm_enabled())
         sw64_set_clocksource();
@@ -54,17 +56,16 @@ static void core3_init(MachineState *machine)
     }
     sw64_load_hmcode(hmcode_filename, &hmcode_entry);
 
-    if (!kvm_enabled()) {
-        CPUState *cpu;
-        SW64CPU *sw64_cpu;
-        CPU_FOREACH(cpu) {
-            sw64_cpu = SW64_CPU(cpu);
+    CPU_FOREACH(cpu) {
+        sw64_cpu = SW64_CPU(cpu);
+        qemu_register_reset(main_cpu_reset, sw64_cpu);
+        if (!kvm_enabled()) {
             sw64_cpu->env.pc = hmcode_entry;
             sw64_cpu->env.hm_entry = hmcode_entry;
             sw64_cpu->env.csr[CID] = sw64_cpu->core_id;
-            qemu_register_reset(sw64_cpu_reset, sw64_cpu);
         }
     }
+
     g_free(hmcode_filename);
 
     if (!kernel_filename)

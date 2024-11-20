@@ -19,7 +19,7 @@ CpuInstanceProperties sw64_cpu_index_to_props(MachineState *ms,
 int64_t sw64_get_default_cpu_node_id(const MachineState *ms,
                                      int idx);
 const CPUArchIdList *sw64_possible_cpu_arch_ids(MachineState *ms);
-void sw64_cpu_reset(void *opaque);
+void main_cpu_reset(void *opaque);
 void sw64_board_reset(MachineState *state, ShutdownCause reason);
 
 void sw64_set_clocksource(void);

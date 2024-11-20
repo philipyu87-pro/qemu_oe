@@ -32,6 +32,8 @@
 #include "hw/sw64/pm.h"
 #endif
 
+unsigned long dtb_start_c4;
+
 static void sw64_cpu_set_pc(CPUState *cs, vaddr value)
 {
     SW64CPU *cpu = SW64_CPU(cs);
@@ -106,15 +108,6 @@ static void sw64_cpu_dump_state(CPUState *cs, FILE *f, int flags)
     qemu_fprintf(f, "\n");
 }
 
-#ifndef CONFIG_USER_ONLY
-static void sw64_machine_cpu_reset(void *opaque)
-{
-    SW64CPU *cpu = opaque;
-
-    cpu_reset(CPU(cpu));
-}
-#endif
-
 static void sw64_cpu_realizefn(DeviceState *dev, Error **errp)
 {
     CPUState *cs = CPU(dev);
@@ -146,11 +139,9 @@ static void sw64_cpu_realizefn(DeviceState *dev, Error **errp)
         error_propagate(errp, local_err);
         return;
     }
-#ifndef CONFIG_USER_ONLY
-    qemu_register_reset(sw64_machine_cpu_reset, cs);
-#endif
 
     qemu_init_vcpu(cs);
+    cpu_reset(cs);
 
     scc->parent_realize(dev, errp);
 }
@@ -159,9 +150,7 @@ static void sw64_cpu_unrealizefn(DeviceState *dev)
 {
     SW64CPUClass *scc = SW64_CPU_GET_CLASS(dev);
 #ifndef CONFIG_USER_ONLY
-    CPUState *cs = CPU(dev);
     cpu_remove_sync(CPU(dev));
-    qemu_unregister_reset(sw64_machine_cpu_reset, cs);
 #endif
     scc->parent_unrealize(dev);
 }
@@ -283,8 +272,22 @@ bool sw64_cpu_has_work(CPUState *cs)
     /* If CPU has gotten into asleep(halt), then it may be
      * wake up by hard interrupt, timer, ii, mail or mchk.
      */
-    return cs->interrupt_request & (CPU_INTERRUPT_HARD | CPU_INTERRUPT_TIMER |
-                                    CPU_INTERRUPT_II0 | CPU_INTERRUPT_MCHK | CPU_INTERRUPT_IINM);
+    SW64CPU *cpu = SW64_CPU(cs);
+    CPUSW64State *env = &cpu->env;
+    int IER = 0;
+
+    if (cs->interrupt_request & CPU_INTERRUPT_IINM)
+        return true;
+
+    if (test_feature(env, SW64_FEATURE_CORE3))
+        IER = C3_IER;
+    else
+        IER = INT_EN;
+
+    if ((env->csr[IER] & cs->interrupt_request) == 0)
+        return false;
+    else
+        return true;
 }
 
 static void sw64_cpu_initfn(Object *obj)
@@ -324,9 +327,20 @@ static void sw64_cpu_reset(DeviceState *dev)
 {
     CPUState *s = CPU(dev);
     SW64CPU *cpu = SW64_CPU(s);
+    CPUSW64State *env = &cpu->env;
     SW64CPUClass *scc = SW64_CPU_GET_CLASS(cpu);
 
     scc->parent_reset(dev);
+
+    if (!kvm_enabled()) {
+        env->pc = env->hm_entry;
+        env->flags = ENV_FLAG_HM_MODE;
+        env->csr[CID] = cpu->core_id;
+        if (test_feature(env, SW64_FEATURE_CORE4) && cpu->core_id == 0) {
+            env->ir[16] = 0xA2024;
+            env->ir[17] = dtb_start_c4;
+        }
+    }
 
 #ifndef CONFIG_USER_ONLY
     if (kvm_enabled()) {
