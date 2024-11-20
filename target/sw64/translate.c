@@ -212,7 +212,7 @@ static inline DisasJumpType gen_invalid(DisasContext *ctx)
         i_count++;
         return DISAS_NEXT;
     }
-    fprintf(stderr, "here %lx\n", ctx->base.pc_next);
+    fprintf(stderr, "Invalid PC is %lx\n", ctx->base.pc_next - 4);
     return gen_excp(ctx, EXCP_OPCDEC, 0);
 }
 
@@ -2559,6 +2559,10 @@ DisasJumpType translate_one(DisasContextBase *dcbase, uint32_t insn,
             break;
         case 0x07:
             /* PRI_RET */
+            if (ctx->env->flags != ENV_FLAG_HM_MODE) {
+                goto do_invalid;
+            }
+
             va = load_gir(ctx, ra);
             tcg_gen_mov_i64(cpu_pc, va);
             gen_helper_cpustate_update(tcg_env, va);
@@ -4636,6 +4640,10 @@ DisasJumpType translate_one(DisasContextBase *dcbase, uint32_t insn,
         case 0x25:
             /* PRI_LD */
 #ifndef CONFIG_USER_ONLY
+            if (ctx->env->flags != ENV_FLAG_HM_MODE) {
+                goto do_invalid;
+            }
+
             if ((insn >> 12) & 1) {
                 gen_load_mem(ctx, &gen_qemu_pri_ldl, ra, rb, disp12, 0, ~0x7UL);
             } else {
@@ -4674,6 +4682,10 @@ DisasJumpType translate_one(DisasContextBase *dcbase, uint32_t insn,
         case 0x2d:
             /* PRI_ST */
 #ifndef CONFIG_USER_ONLY
+            if (ctx->env->flags != ENV_FLAG_HM_MODE) {
+                goto do_invalid;
+            }
+
             if ((insn >> 12) & 1) {
                 gen_store_mem(ctx, &gen_qemu_pri_stl, ra, rb, disp12, 0, ~0x7UL);
             } else {
