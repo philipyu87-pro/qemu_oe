@@ -1039,7 +1039,7 @@ static void openpic_cpu_write_internal(void *opaque, hwaddr addr,
 		DPRINTF("Raise OpenPIC INT output cpu %d irq %d",
 			idx, n_IRQ);
 		qemu_irq_raise(opp->dst[idx].irqs[OPENPIC_OUTPUT_INT]);
-	    }
+	     }
         }
         break;
     default:
