@@ -453,11 +453,11 @@ int gdb_breakpoint_insert(CPUState *cs, int type, vaddr addr, vaddr len)
                 break;
             }
         }
-        return err;
     default:
         /* user-mode doesn't support watchpoints */
         return -ENOSYS;
     }
+    return err;
 }
 
 int gdb_breakpoint_remove(CPUState *cs, int type, vaddr addr, vaddr len)
@@ -474,11 +474,11 @@ int gdb_breakpoint_remove(CPUState *cs, int type, vaddr addr, vaddr len)
                 break;
             }
         }
-        return err;
     default:
         /* user-mode doesn't support watchpoints */
         return -ENOSYS;
     }
+    return err;
 }
 
 void gdb_breakpoint_remove_all(CPUState *cs)
