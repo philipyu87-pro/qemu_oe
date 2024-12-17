@@ -693,6 +693,19 @@ static inline DeviceState *create_sw64_pm(CORE4MachineState *c4ms)
     return dev;
 }
 
+static void sw64_powerdown_req(Notifier *n, void *opaque)
+{
+    CORE4MachineState *s = container_of(n, CORE4MachineState, powerdown_notifier);
+
+    if (s->gpio_dev) {
+        SW64GPIOState *gpio = SW64_GPIO(s->gpio_dev);
+        gpio->intsr = 0x1;
+        qemu_irq_pulse(gpio->irq[0]);
+    } else {
+        printf("error: no gpio device found!\n");
+    }
+}
+
 static inline DeviceState *create_sw64_gpio(CORE4MachineState *c4ms)
 {
     DeviceState *dev;
@@ -825,6 +838,9 @@ void core4_board_init(MachineState *ms)
     rom_set_fw(core4ms->fw_cfg);
 
     core4ms->gpio_dev = create_sw64_gpio(core4ms);
+
+    core4ms->powerdown_notifier.notify = sw64_powerdown_req;
+    qemu_register_powerdown_notifier(&core4ms->powerdown_notifier);
 
     core4ms->bus = phb->bus;
 

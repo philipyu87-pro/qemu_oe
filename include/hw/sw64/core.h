@@ -34,7 +34,6 @@ struct SW64MachineState {
     char *oem_table_id;
     MemMapEntry *memmap;
     const int *irqmap;
-    Notifier powerdown_notifier;
 };
 
 #define TYPE_SW64_MACHINE   MACHINE_TYPE_NAME("sw64")
@@ -75,6 +74,7 @@ struct CORE4MachineState {
     const int *irqmap;
     int fdt_size;
     OnOffAuto acpi;
+    Notifier powerdown_notifier;
 };
 
 #define TYPE_CORE4_MACHINE   MACHINE_TYPE_NAME("core4")

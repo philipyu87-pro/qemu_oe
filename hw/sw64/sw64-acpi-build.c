@@ -37,7 +37,6 @@
 #include "hw/acpi/ghes.h"
 #include "hw/sw64/gpio.h"
 #include "hw/irq.h"
-#include "sysemu/runstate.h"
 
 #define SW64_PCIE_IRQMAP 16
 #define SW64_MCU_GSI_BASE 64
@@ -821,20 +820,6 @@ static const VMStateDescription vmstate_sw64_acpi_build = {
     },
 };
 
-static void sw64_powerdown_req(Notifier *n, void *opaque)
-{
-    SW64MachineState *s = container_of(n, SW64MachineState, powerdown_notifier);
-
-    if (s->gpio_dev) {
-        SW64GPIOState *gpio = SW64_GPIO(s->gpio_dev);
-        gpio->intsr = 0x1;
-        qemu_irq_pulse(gpio->irq[0]);
-    } else {
-        printf("error: no gpio device found!\n");
-    }
-
-}
-
 void sw64_acpi_setup(SW64MachineState *vms)
 {
     AcpiBuildTables tables;
@@ -864,8 +849,6 @@ void sw64_acpi_setup(SW64MachineState *vms)
                                              ACPI_BUILD_RSDP_FILE);
 
     qemu_register_reset(sw64_acpi_build_reset, build_state);
-    vms->powerdown_notifier.notify = sw64_powerdown_req;
-    qemu_register_powerdown_notifier(&vms->powerdown_notifier);
     sw64_acpi_build_reset(build_state);
     vmstate_register(NULL, 0, &vmstate_sw64_acpi_build, build_state);
 
