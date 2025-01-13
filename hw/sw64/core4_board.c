@@ -758,6 +758,7 @@ void core4_board_init(MachineState *ms)
     DeviceState *dev = qdev_new(TYPE_CORE4_BOARD);
     BoardState *bs = CORE4_BOARD(dev);
     PCIHostState *phb = PCI_HOST_BRIDGE(dev);
+    phb->bypass_iommu = false;
     PCIBus *b;
 
     core4ms->memmap = memmap;

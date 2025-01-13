@@ -30,3 +30,4 @@ config CORE4
     select ACPI_NVDIMM
     select GPIO_SUNWAY
     select ACPI_HW_REDUCED
+    select ACPI_VIOT

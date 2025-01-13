@@ -37,6 +37,8 @@
 #include "hw/acpi/ghes.h"
 #include "hw/sw64/gpio.h"
 #include "hw/irq.h"
+#include "hw/virtio/virtio-iommu.h"
+#include "hw/acpi/viot.h"
 
 #define SW64_PCIE_IRQMAP 16
 #define SW64_MCU_GSI_BASE 64
@@ -682,6 +684,7 @@ void sw64_acpi_build(VirtMachineState *vms, AcpiBuildTables *tables)
     unsigned dsdt, xsdt;
     GArray *tables_blob = tables->table_data;
     MachineState *ms = MACHINE(vms);
+    DeviceState *iommu = vms->iommu;
 
     table_offsets = g_array_new(false, true /* clear */,
                                         sizeof(uint32_t));
@@ -735,7 +738,13 @@ void sw64_acpi_build(VirtMachineState *vms, AcpiBuildTables *tables)
                        vms->oem_table_id);
         }
     }
+    if (object_dynamic_cast(OBJECT(iommu), TYPE_VIRTIO_IOMMU_PCI)) {
+        PCIDevice *pdev = PCI_DEVICE(iommu);
 
+        acpi_add_table(table_offsets, tables_blob);
+        build_viot(ms, tables_blob, tables->linker, pci_get_bdf(pdev),
+                       vms->oem_id, vms->oem_table_id);
+    }
     /* XSDT is pointed to by RSDP */
     xsdt = tables_blob->len;
     build_xsdt(tables_blob, tables->linker, table_offsets, vms->oem_id,

@@ -25,6 +25,7 @@
 #include "hw/core/cpu.h"
 #include "hw/qdev-core.h"
 #include "qapi/qapi-visit-common.h"
+#include "hw/virtio/virtio-iommu.h"
 
 #define C4_UEFI_BIOS_NAME "c4-uefi-bios-sw"
 
@@ -131,6 +132,9 @@ static HotplugHandler *sw64_get_hotplug_handler(MachineState *machine,
     if (object_dynamic_cast(OBJECT(dev), TYPE_CPU)) {
         return HOTPLUG_HANDLER(machine);
     }
+    if (object_dynamic_cast(OBJECT(dev), TYPE_VIRTIO_IOMMU_PCI)) {
+        return HOTPLUG_HANDLER(machine);
+    }
 
     return NULL;
 }
@@ -143,6 +147,11 @@ static void core4_machine_device_pre_plug_cb(HotplugHandler *hotplug_dev,
 
     if (object_dynamic_cast(OBJECT(dev), TYPE_PC_DIMM))
         pc_dimm_pre_plug(PC_DIMM(dev), ms, NULL, &local_err);
+
+    if (object_dynamic_cast(OBJECT(dev), TYPE_VIRTIO_IOMMU_PCI)) {
+        CORE4MachineState *core4ms = CORE4_MACHINE(hotplug_dev);
+        core4ms->iommu = dev;
+    }
 
     return;
 }

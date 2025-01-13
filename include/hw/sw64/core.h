@@ -49,6 +49,7 @@ struct CORE4MachineState {
     DeviceState *acpi_dev;
     DeviceState *gpio_dev;
     PCIBus *bus;
+    DeviceState *iommu;
     char *oem_id;
     char *oem_table_id;
     const MemMapEntry *memmap;
