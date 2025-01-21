@@ -567,24 +567,30 @@ static void vfio_hct_realize(PCIDevice *pci_dev, Error **errp)
 
     ret = hct_data_init(state);
     if (ret < 0) {
+        error_setg(errp, "hct data initialization failed.");
         g_free(state->vdev.name);
         goto out;
     }
 
     group = vfio_hct_get_group(state, &err);
     if (!group) {
+        error_setg(errp, "hct get vfio iommu_group failed.");
         g_free(state->vdev.name);
         goto data_uninit_out;
     }
 
     vfio_hct_get_device(group, state, &err);
     if (err) {
+        error_setg(errp, "hct get vfio device information failed.");
         goto put_group_out;
     }
 
     ret = vfio_hct_region_mmap(state);
     if (ret < 0)
+    {
+        error_setg(errp, "hct vfio region mmap failed.");
         goto put_device_out;
+    }
 
     return;
 
