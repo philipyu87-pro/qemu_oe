@@ -752,6 +752,16 @@ static void sw64_create_device_memory(MachineState *machine, BoardState *bs)
     }
 }
 
+static void core4_machine_done(Notifier *notifier, void *data)
+{
+    CORE4MachineState *core4ms = container_of(notifier,
+                                    CORE4MachineState, machine_done);
+    if (sw64_is_acpi_enabled(core4ms)) {
+        sw64_acpi_setup(core4ms);
+    }
+    core4_virt_build_smbios(core4ms);
+}
+
 void core4_board_init(MachineState *ms)
 {
     CORE4MachineState *core4ms = CORE4_MACHINE(ms);
@@ -845,11 +855,8 @@ void core4_board_init(MachineState *ms)
 
     core4ms->bus = phb->bus;
 
-    if (sw64_is_acpi_enabled(core4ms)) {
-        sw64_acpi_setup(core4ms);
-    }
-
-    core4_virt_build_smbios(core4ms);
+    core4ms->machine_done.notify = core4_machine_done;
+    qemu_add_machine_init_done_notifier(&core4ms->machine_done);
 }
 
 static Property core4_main_pci_host_props[] = {

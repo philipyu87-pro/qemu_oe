@@ -45,6 +45,7 @@ struct CORE4MachineClass {
 
 struct CORE4MachineState {
     MachineState parent;
+    Notifier machine_done;
     FWCfgState *fw_cfg;
     DeviceState *acpi_dev;
     DeviceState *gpio_dev;
