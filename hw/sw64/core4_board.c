@@ -845,7 +845,7 @@ void core4_board_init(MachineState *ms)
     core4ms->bus = phb->bus;
 
     if (sw64_is_acpi_enabled(core4ms)) {
-        sw64_acpi_setup((SW64MachineState *)core4ms);
+        sw64_acpi_setup(core4ms);
     }
 
     core4_virt_build_smbios(core4ms);

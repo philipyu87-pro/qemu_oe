@@ -204,7 +204,7 @@ static void acpi_dsdt_add_pci_osc(Aml *dev)
     aml_append(dev, method);
 }
 
-static void acpi_dsdt_add_pci(Aml *scope, uint32_t irq, SW64MachineState *vms)
+static void acpi_dsdt_add_pci(Aml *scope, uint32_t irq, VirtMachineState *vms)
 {
     CrsRangeEntry *entry;
     Aml *dev, *rbuf, *method, *crs;
@@ -360,7 +360,7 @@ static void acpi_dsdt_add_pci(Aml *scope, uint32_t irq, SW64MachineState *vms)
 }
 
 static void
-build_srat(GArray *table_data, BIOSLinker *linker, SW64MachineState *vms)
+build_srat(GArray *table_data, BIOSLinker *linker, VirtMachineState *vms)
 {
     int i;
     uint64_t mem_base;
@@ -425,7 +425,7 @@ static void build_append_mcu_intc(GArray *table_data)
 }
 
 static void
-build_madt(GArray *table_data, BIOSLinker *linker, SW64MachineState *vms)
+build_madt(GArray *table_data, BIOSLinker *linker, VirtMachineState *vms)
 {
     int i;
     const MemMapEntry *memmap = vms->memmap;
@@ -575,7 +575,7 @@ static void acpi_dsdt_add_gpio(Aml *scope, const MemMapEntry *gpio_memmap,
 
 }
 
-static void acpi_dsdt_add_misc_platform(Aml *scope, SW64MachineState *vms)
+static void acpi_dsdt_add_misc_platform(Aml *scope, VirtMachineState *vms)
 {
     Aml *method, *dev;
     Aml *pkg, *pkg0, *pkg1;
@@ -613,7 +613,7 @@ static void acpi_dsdt_add_misc_platform(Aml *scope, SW64MachineState *vms)
 
 /* DSDT */
 static void
-build_dsdt(GArray *table_data, BIOSLinker *linker, SW64MachineState *vms)
+build_dsdt(GArray *table_data, BIOSLinker *linker, VirtMachineState *vms)
 {
     Aml *scope, *dsdt;
     const MemMapEntry *memmap = vms->memmap;
@@ -676,7 +676,7 @@ static void acpi_align_size(GArray *blob, unsigned align)
 }
 
 static
-void sw64_acpi_build(SW64MachineState *vms, AcpiBuildTables *tables)
+void sw64_acpi_build(VirtMachineState *vms, AcpiBuildTables *tables)
 {
     GArray *table_offsets;
     unsigned dsdt, xsdt;
@@ -795,7 +795,7 @@ static void sw64_acpi_build_update(void *build_opaque)
 
     acpi_build_tables_init(&tables);
 
-    sw64_acpi_build((SW64MachineState *)MACHINE(qdev_get_machine()), &tables);
+    sw64_acpi_build(CORE4_MACHINE(qdev_get_machine()), &tables);
 
     acpi_ram_update(build_state->table_mr, tables.table_data);
     acpi_ram_update(build_state->rsdp_mr, tables.rsdp);
@@ -820,7 +820,7 @@ static const VMStateDescription vmstate_sw64_acpi_build = {
     },
 };
 
-void sw64_acpi_setup(SW64MachineState *vms)
+void sw64_acpi_setup(VirtMachineState *vms)
 {
     AcpiBuildTables tables;
     AcpiBuildState *build_state;

@@ -20,25 +20,6 @@
 
 extern unsigned long dtb_start_c4;
 
-struct SW64MachineClass {
-    MachineClass parent;
-};
-
-struct SW64MachineState {
-    MachineState parent;
-    FWCfgState *fw_cfg;
-    DeviceState *acpi_dev;
-    DeviceState *gpio_dev;
-    PCIBus *bus;
-    char *oem_id;
-    char *oem_table_id;
-    MemMapEntry *memmap;
-    const int *irqmap;
-};
-
-#define TYPE_SW64_MACHINE   MACHINE_TYPE_NAME("sw64")
-OBJECT_DECLARE_TYPE(SW64MachineState, SW64MachineClass, SW64_MACHINE)
-
 struct CORE3MachineClass {
     MachineClass parent;
 };
@@ -76,6 +57,8 @@ struct CORE4MachineState {
     OnOffAuto acpi;
     Notifier powerdown_notifier;
 };
+
+typedef struct CORE4MachineState VirtMachineState;
 
 #define TYPE_CORE4_MACHINE   MACHINE_TYPE_NAME("core4")
 OBJECT_DECLARE_TYPE(CORE4MachineState, CORE4MachineClass, CORE4_MACHINE)
@@ -133,6 +116,6 @@ typedef struct boot_params {
 
 void core3_board_init(MachineState *machine);
 void core4_board_init(MachineState *machine);
-void sw64_acpi_setup(SW64MachineState *vms);
+void sw64_acpi_setup(VirtMachineState *vms);
 bool sw64_is_acpi_enabled(CORE4MachineState *c4ms);
 #endif
