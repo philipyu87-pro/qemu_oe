@@ -531,6 +531,7 @@ static void create_fdt_pcie_controller(CORE4MachineState *c4ms)
                                  2, c4ms->memmap[VIRT_HIGH_PCIE_MMIO].size);
 
     qemu_fdt_setprop_string(ms->fdt, nodename, "status", "okay");
+    g_free(nodename);
 }
 
 static void core4_create_fdt(CORE4MachineState *c4ms)
