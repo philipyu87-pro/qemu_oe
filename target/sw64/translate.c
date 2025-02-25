@@ -764,18 +764,20 @@ static void cal_with_iregs_2(DisasContext *ctx, TCGv vc, TCGv va, TCGv vb,
         /* SRLW */
         arch_assert(test_feature(ctx->env, SW64_FEATURE_CORE4));
         tmp = tcg_temp_new();
+        tmp1 = tcg_temp_new();
         tcg_gen_andi_i64(tmp, vb, 0x1f);
-        tcg_gen_ext32u_i64(va, va);
-        tcg_gen_shr_i64(vc, va, tmp);
+        tcg_gen_ext32u_i64(tmp1, va);
+        tcg_gen_shr_i64(vc, tmp1, tmp);
         tcg_gen_ext32u_i64(vc, vc);
         break;
     case 0x4E:
         /* SRAW */
         arch_assert(test_feature(ctx->env, SW64_FEATURE_CORE4));
         tmp = tcg_temp_new();
+        tmp1 = tcg_temp_new();
         tcg_gen_andi_i64(tmp, vb, 0x1f);
-        tcg_gen_ext32s_i64(va, va);
-        tcg_gen_sar_i64(vc, va, tmp);
+        tcg_gen_ext32s_i64(tmp1, va);
+        tcg_gen_sar_i64(vc, tmp1, tmp);
         tcg_gen_ext32u_i64(vc, vc);
         break;
     case 0x4F:
