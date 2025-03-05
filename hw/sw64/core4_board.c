@@ -561,7 +561,14 @@ static void core4_create_fdt(CORE4MachineState *c4ms)
             exit(1);
         }
 
-        qemu_fdt_setprop_string(ms->fdt, "/", "compatible", "sunway,junzhang");
+        if (kvm_enabled()) {
+            qemu_fdt_setprop_string(ms->fdt, "/", "compatible",
+                                    "sunway,virtual-machine");
+        } else {
+            qemu_fdt_setprop_string(ms->fdt, "/", "compatible",
+                                    "sunway,emulator");
+        }
+
         qemu_fdt_setprop_string(ms->fdt, "/", "model", "junzhang");
         qemu_fdt_setprop_cell(ms->fdt, "/", "#address-cells", 0x2);
         qemu_fdt_setprop_cell(ms->fdt, "/", "#size-cells", 0x2);
