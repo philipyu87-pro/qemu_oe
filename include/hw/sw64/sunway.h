@@ -29,6 +29,12 @@ void sw64_clear_smp_rcb(void);
 void sw64_clear_kernel_print(void);
 void sw64_load_hmcode(const char *hmcode_filename, uint64_t *hmcode_entry);
 void sw64_find_and_load_bios(const char *bios_name);
+void sw64_flash_fdt(CORE4MachineState *c4ms, int64_t flash_base,
+                    int64_t flash_size);
+void sw64_flash_map1(PFlashCFI01 *flash, hwaddr base, hwaddr size,
+                     MemoryRegion *sysmem);
+void sw64_flash_map(CORE4MachineState *c4ms);
+void sw64_system_flash_cleanup_unused(CORE4MachineState *c4ms);
 void sw64_load_kernel(const char *kernel_filename, uint64_t *kernel_entry,
                       const char *kernel_cmdline);
 void sw64_load_initrd(const char *initrd_filename,

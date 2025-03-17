@@ -32,6 +32,7 @@
 #include "net/net.h"
 #include "sysemu/device_tree.h"
 #include <libfdt.h>
+#include "sysemu/block-backend.h"
 
 #define SW_PIN_TO_IRQ 16
 #define SW_FDT_BASE 0x2d00000ULL
@@ -353,7 +354,7 @@ void sw64_find_and_load_bios(const char *bios_name)
 
     uefi_filename = qemu_find_file(QEMU_FILE_TYPE_BIOS, bios_name);
     if (uefi_filename == NULL) {
-        error_report("no virtual bios provided");
+        error_report("%s not found", bios_name);
         exit(1);
     }
 
@@ -365,6 +366,88 @@ void sw64_find_and_load_bios(const char *bios_name)
 
     g_free(uefi_filename);
     return;
+}
+
+void sw64_flash_fdt(CORE4MachineState *c4ms, int64_t flash_base,
+                    int64_t flash_size)
+{
+    char *nodename;
+    MachineState *ms = MACHINE(c4ms);
+
+    nodename = g_strdup_printf("/flash0@%" PRIx64, flash_base);
+    qemu_fdt_add_subnode(ms->fdt, nodename);
+    qemu_fdt_setprop_string(ms->fdt, nodename, "compatible", "cfi-flash");
+    qemu_fdt_setprop_sized_cells(ms->fdt, nodename, "reg",
+                                 2, flash_base, 2, flash_size);
+    qemu_fdt_setprop_cell(ms->fdt, nodename, "bank-width", 4);
+    g_free(nodename);
+}
+
+void sw64_flash_map1(PFlashCFI01 *flash,
+                     hwaddr base, hwaddr size,
+                     MemoryRegion *sysmem)
+{
+    DeviceState *dev = DEVICE(flash);
+
+    assert(QEMU_IS_ALIGNED(size, FLASH_SECTOR_SIZE));
+    assert(size / FLASH_SECTOR_SIZE <= UINT32_MAX);
+    qdev_prop_set_uint32(dev, "num-blocks", size / FLASH_SECTOR_SIZE);
+    sysbus_realize_and_unref(SYS_BUS_DEVICE(dev), &error_fatal);
+    memory_region_add_subregion(sysmem, base,
+                                sysbus_mmio_get_region(SYS_BUS_DEVICE(dev),
+                                0));
+}
+
+void sw64_flash_map(CORE4MachineState *c4ms)
+{
+    hwaddr total_size = 0;
+    int i;
+    BlockBackend *blk;
+    int64_t block_size;
+    PFlashCFI01 *system_flash;
+
+    for (i = 0; i < ARRAY_SIZE(c4ms->flash); i++) {
+        system_flash = c4ms->flash[i];
+
+        blk = pflash_cfi01_get_blk(system_flash);
+
+        /* no pflash[i] provided, break */
+        if (!blk) {
+            break;
+        }
+
+        block_size = blk_getlength(blk);
+        if (block_size < 0) {
+            error_report("can't get size of block device %s: %s",
+                         blk_name(blk), strerror(-block_size));
+            exit(1);
+        }
+
+        sw64_flash_map1(c4ms->flash[i], SW_BIOS_BASE + total_size,
+                        block_size, get_system_memory());
+
+        /* Add fdt cfi-flash node */
+        sw64_flash_fdt(c4ms, SW_BIOS_BASE + total_size, block_size);
+        total_size += block_size;
+    }
+}
+
+void sw64_system_flash_cleanup_unused(CORE4MachineState *c4ms)
+{
+    char *prop_name;
+    int i;
+    Object *dev_obj;
+
+    for (i = 0; i < ARRAY_SIZE(c4ms->flash); i++) {
+        dev_obj = OBJECT(c4ms->flash[i]);
+        if (!object_property_get_bool(dev_obj, "realized", &error_abort)) {
+            prop_name = g_strdup_printf("pflash%d", i);
+            object_property_del(OBJECT(c4ms), prop_name);
+            g_free(prop_name);
+            object_unparent(dev_obj);
+            c4ms->flash[i] = NULL;
+        }
+    }
 }
 
 void sw64_load_kernel(const char *kernel_filename, uint64_t *kernel_entry,

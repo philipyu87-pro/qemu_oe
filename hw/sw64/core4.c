@@ -26,6 +26,8 @@
 #include "hw/qdev-core.h"
 #include "qapi/qapi-visit-common.h"
 #include "hw/virtio/virtio-iommu.h"
+#include "hw/block/flash.h"
+#include "hw/qdev-properties.h"
 
 #define C4_UEFI_BIOS_NAME "c4-uefi-bios-sw"
 
@@ -35,7 +37,9 @@ int cpu_hot_id;
 
 static void core4_init(MachineState *machine)
 {
+    int i;
     MachineClass *mc = MACHINE_GET_CLASS(machine);
+    CORE4MachineState *c4ms = CORE4_MACHINE(machine);
     const CPUArchIdList *possible_cpus = mc->possible_cpu_arch_ids(machine);
     assert(possible_cpus->len);
 
@@ -66,8 +70,33 @@ static void core4_init(MachineState *machine)
 
     g_free(hmcode_filename);
 
-    if (!kernel_filename)
-        sw64_find_and_load_bios(bios_name);
+    if (!kernel_filename) {
+        const char *bios_file;
+        bios_file = machine->firmware;
+        BlockBackend *pflash_blk0;
+        for (i = 0; i < ARRAY_SIZE(c4ms->flash); i++) {
+            pflash_cfi01_legacy_drive(c4ms->flash[i],
+                                      drive_get(IF_PFLASH, 0, i));
+        }
+        sw64_flash_map(c4ms);
+
+        pflash_blk0 = pflash_cfi01_get_blk(c4ms->flash[0]);
+        if (pflash_blk0 && bios_file) {
+            error_report("You cannot use both -bios and "
+                         "-drive if=pflash options at once!");
+            exit(1);
+        }
+
+        /* No pflash0, load bios form -bios or default c4-uefi-bios-sw */
+        if (!pflash_blk0) {
+            if (bios_file) {
+                /* Load bios for -bios file option */
+                sw64_find_and_load_bios(bios_file);
+            } else {
+                sw64_find_and_load_bios(bios_name);
+            }
+        }
+    }
     else {
         sw64_clear_uefi_bios();
         sw64_load_kernel(kernel_filename, &kernel_entry, kernel_cmdline);
@@ -85,6 +114,9 @@ static void core4_init(MachineState *machine)
                                   initrd_end_va);
         }
     }
+
+    /* Cleanup unrealized pflash dev */
+    sw64_system_flash_cleanup_unused(c4ms);
 
     if (sw64_load_dtb(machine, sunway_boot_params) < 0) {
         exit(1);
@@ -347,6 +379,29 @@ static void core4_set_acpi(Object *obj, Visitor *v, const char *name,
     visit_type_OnOffAuto(v, name, &c4ms->acpi, errp);
 }
 
+/* Create and return a flash device */
+static PFlashCFI01 *core4_pflash_create(CORE4MachineState *c4ms,
+                                        const char *name,
+                                        const char *alias_prop_name)
+{
+    DeviceState *dev = qdev_new(TYPE_PFLASH_CFI01);
+    qdev_prop_set_uint64(dev, "sector-length", FLASH_SECTOR_SIZE);
+    qdev_prop_set_uint8(dev, "width", 1);
+    qdev_prop_set_string(dev, "name", name);
+    object_property_add_child(OBJECT(c4ms), name, OBJECT(dev));
+    object_property_add_alias(OBJECT(c4ms), alias_prop_name,
+                              OBJECT(dev), "drive");
+
+    object_unref(OBJECT(dev));
+    return PFLASH_CFI01(dev);
+}
+
+static void core4_system_flash_create(CORE4MachineState *c4ms)
+{
+    c4ms->flash[0] = core4_pflash_create(c4ms, "sw64.flash0", "pflash0");
+    c4ms->flash[1] = core4_pflash_create(c4ms, "sw64.flash1", "pflash1");
+}
+
 static void core4_machine_class_init(ObjectClass *oc, void *data)
 {
     MachineClass *mc = MACHINE_CLASS(oc);
@@ -386,6 +441,8 @@ static void core4_machine_initfn(Object *obj)
     c4ms->oem_id = g_strndup(SW_ACPI_BUILD_APPNAME6, 6);
     c4ms->oem_table_id = g_strndup(SW_ACPI_BUILD_APPNAME8, 8);
     c4ms->acpi = ON_OFF_AUTO_AUTO;
+
+    core4_system_flash_create(c4ms);
 }
 
 static const TypeInfo core4_machine_info = {

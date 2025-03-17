@@ -5,6 +5,8 @@
 #include "qom/object.h"
 #include "hw/boards.h"
 #include "hw/sw64/pm.h"
+#include "hw/block/flash.h"
+
 #define TYPE_CORE3_BOARD "core3-board"
 #define CORE3_BOARD(obj) \
     OBJECT_CHECK(BoardState, (obj), TYPE_CORE3_BOARD)
@@ -17,6 +19,7 @@
 #define SW_ACPI_BUILD_APPNAME8 "SUNWAY  "
 
 #define MAX_CPUS_CORE4 256
+#define FLASH_SECTOR_SIZE 4096
 
 extern unsigned long dtb_start_c4;
 
@@ -47,6 +50,7 @@ struct CORE4MachineState {
     MachineState parent;
     Notifier machine_done;
     FWCfgState *fw_cfg;
+    PFlashCFI01 *flash[2];
     DeviceState *acpi_dev;
     DeviceState *gpio_dev;
     PCIBus *bus;
@@ -88,6 +92,7 @@ typedef struct TimerState {
 
 enum {
     VIRT_BOOT_FLAG,
+    VIRT_FLASH,
     VIRT_PCIE_MMIO,
     VIRT_MSI,
     VIRT_SPBU,
