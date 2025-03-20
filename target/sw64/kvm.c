@@ -226,6 +226,12 @@ int kvm_arch_put_registers(CPUState *cs, int level)
         cpu->k_vcb[50] = 0x3;
         /* Set initial value of CSR_PRI_BASE */
         cpu->k_vcb[51] = 0x10000;
+
+        /* Clear irqs_pending */
+        cpu->k_vcb[61] = 0x0;
+        cpu->k_vcb[62] = 0x0;
+        cpu->k_vcb[63] = 0x0;
+        cpu->k_vcb[64] = 0x0;
     }
 
     return kvm_vcpu_ioctl(cs, KVM_SW64_SET_VCB, &cpu->k_vcb);
