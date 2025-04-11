@@ -1255,7 +1255,7 @@ static TCGv gen_ieee_input(DisasContext *ctx, int reg, int is_cmp)
 static void gen_fp_exc_raise(int rc)
 {
 #ifndef CONFIG_USER_ONLY
-    TCGv_i32 reg = tcg_constant_i32(rc + 32);
+    TCGv_i32 reg = tcg_constant_i32(rc);
     gen_helper_fp_exc_raise(tcg_env, reg);
 #endif
 }
@@ -1287,6 +1287,21 @@ static void gen_ieee_arith3(DisasContext *ctx,
     gen_fp_exc_raise(rc);
 }
 
+static void gen_ieee_arith4(DisasContext *ctx,
+                            void (*helper)(TCGv, TCGv_ptr, TCGv, TCGv, TCGv),
+                            int ra, int rb, int rc, int rd)
+{
+    TCGv va, vb, vc, vd;
+
+    va = gen_ieee_input(ctx, ra, 0);
+    vb = gen_ieee_input(ctx, rb, 0);
+    vc = gen_ieee_input(ctx, rc, 0);
+    vd = cpu_fr[rd];
+    helper(vd, tcg_env, va, vb, vc);
+
+    gen_fp_exc_raise(rc);
+}
+
 #define IEEE_ARITH2(name)                                                     \
     static inline void glue(gen_, name)(DisasContext * ctx, int ra, int rc) { \
         gen_ieee_arith2(ctx, gen_helper_##name, ra, rc);                      \
@@ -1296,6 +1311,12 @@ static void gen_ieee_arith3(DisasContext *ctx,
     static inline void glue(gen_, name)(DisasContext * ctx, int ra, int rb, \
                                         int rc) {                           \
         gen_ieee_arith3(ctx, gen_helper_##name, ra, rb, rc);                \
+    }
+
+#define IEEE_ARITH4(name)                                                   \
+    static inline void glue(gen_, name)(DisasContext *ctx, int ra, int rb,  \
+                                        int rc, int rd) {                   \
+        gen_ieee_arith4(ctx, gen_helper_##name, ra, rb, rc, rd);            \
     }
 IEEE_ARITH3(fadds)
 IEEE_ARITH3(faddd)
@@ -1307,6 +1328,16 @@ IEEE_ARITH3(fdivs)
 IEEE_ARITH3(fdivd)
 IEEE_ARITH2(frecs)
 IEEE_ARITH2(frecd)
+IEEE_ARITH2(fsqrts)
+IEEE_ARITH2(fsqrt)
+IEEE_ARITH4(fmas)
+IEEE_ARITH4(fmad)
+IEEE_ARITH4(fmss)
+IEEE_ARITH4(fmsd)
+IEEE_ARITH4(fnmas)
+IEEE_ARITH4(fnmad)
+IEEE_ARITH4(fnmss)
+IEEE_ARITH4(fnmsd)
 
 static void gen_ieee_compare(DisasContext *ctx,
                              void (*helper)(TCGv, TCGv_ptr, TCGv, TCGv), int ra,
@@ -1393,11 +1424,11 @@ static void cal_with_fregs_2(DisasContext *ctx, uint8_t rc, uint8_t ra,
         break;
     case 0x08:
         /* FSQRTS */
-        gen_helper_fsqrts(cpu_fr[rc], tcg_env, cpu_fr[rb]);
+        gen_fsqrts(ctx, rb, rc);
         break;
     case 0x09:
         /* FSQRTD */
-        gen_helper_fsqrt(cpu_fr[rc], tcg_env, cpu_fr[rb]);
+        gen_fsqrt(ctx, rb, rc);
         break;
     case 0x10:
         /* FCMPEQ */
@@ -1418,10 +1449,12 @@ static void cal_with_fregs_2(DisasContext *ctx, uint8_t rc, uint8_t ra,
     case 0x20:
         /* FCVTSD */
         gen_helper_fcvtsd(cpu_fr[rc], tcg_env, cpu_fr[rb]);
+        gen_fp_exc_raise(rc);
         break;
     case 0x21:
         /* FCVTDS */
         gen_helper_fcvtds(cpu_fr[rc], tcg_env, cpu_fr[rb]);
+        gen_fp_exc_raise(rc);
         break;
     case 0x22:
         /* FCVTDL_G */
@@ -1442,6 +1475,7 @@ static void cal_with_fregs_2(DisasContext *ctx, uint8_t rc, uint8_t ra,
     case 0x27:
         /* FCVTDL */
         gen_helper_fcvtdl_dyn(cpu_fr[rc], tcg_env, cpu_fr[rb]);
+        gen_fp_exc_raise(rc);
         break;
     case 0x28:
         /* FCVTWL */
@@ -1451,14 +1485,17 @@ static void cal_with_fregs_2(DisasContext *ctx, uint8_t rc, uint8_t ra,
     case 0x29:
         /* FCVTLW */
         gen_helper_fcvtlw(cpu_fr[rc], tcg_env, cpu_fr[rb]);
+        gen_fp_exc_raise(rc);
         break;
     case 0x2d:
         /* FCVTLS */
         gen_helper_fcvtls(cpu_fr[rc], tcg_env, cpu_fr[rb]);
+        gen_fp_exc_raise(rc);
         break;
     case 0x2f:
         /* FCVTLD */
         gen_helper_fcvtld(cpu_fr[rc], tcg_env, cpu_fr[rb]);
+        gen_fp_exc_raise(rc);
         break;
     case 0x30:
         /* FCPYS */
@@ -1610,35 +1647,35 @@ static void cal_with_fregs_4(DisasContext *ctx, uint8_t rd, uint8_t ra,
     switch (fn) {
     case 0x00:
         /* FMAS */
-        gen_helper_fmas(vd, tcg_env, va, vb, vc);
+        gen_fmas(ctx, ra, rb, rc, rd);
         break;
     case 0x01:
         /* FMAD */
-        gen_helper_fmad(vd, tcg_env, va, vb, vc);
+        gen_fmad(ctx, ra, rb, rc, rd);
         break;
     case 0x02:
         /* FMSS */
-        gen_helper_fmss(vd, tcg_env, va, vb, vc);
+        gen_fmss(ctx, ra, rb, rc, rd);
         break;
     case 0x03:
         /* FMSD */
-        gen_helper_fmsd(vd, tcg_env, va, vb, vc);
+        gen_fmsd(ctx, ra, rb, rc, rd);
         break;
     case 0x04:
         /* FNMAS */
-        gen_helper_fnmas(vd, tcg_env, va, vb, vc);
+        gen_fnmas(ctx, ra, rb, rc, rd);
         break;
     case 0x05:
         /* FNMAD */
-        gen_helper_fnmad(vd, tcg_env, va, vb, vc);
+        gen_fnmad(ctx, ra, rb, rc, rd);
         break;
     case 0x06:
         /* FNMSS */
-        gen_helper_fnmss(vd, tcg_env, va, vb, vc);
+        gen_fnmss(ctx, ra, rb, rc, rd);
         break;
     case 0x07:
         /* FNMSD */
-        gen_helper_fnmsd(vd, tcg_env, va, vb, vc);
+        gen_fnmsd(ctx, ra, rb, rc, rd);
         break;
     case 0x10:
         /* FSELEQ */

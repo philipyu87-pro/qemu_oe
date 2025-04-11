@@ -30,17 +30,28 @@ static inline uint8_t extractFloat16Sign(float16 a)
 
 #define FP_STATUS (env->fp_status)
 
+#define INT64_MINNUM  0x8000000000000000ULL
+#define FINT32_MAXNUM  0x47ffffffe0000000ULL
+
 #define CONVERT_BIT(X, SRC, DST) \
     (SRC > DST ? (X) / (SRC / DST) & (DST) : ((X)&SRC) * (DST / SRC))
 
-static uint64_t soft_to_errcode_exc(CPUSW64State *env)
+static uint64_t soft_to_fpcr_error(CPUSW64State *env)
 {
     uint8_t exc = get_float_exception_flags(&FP_STATUS);
+    uint64_t ret = 0;
 
     if (unlikely(exc)) {
         set_float_exception_flags(0, &FP_STATUS);
+        ret |= CONVERT_BIT(exc, float_flag_invalid, FPCR_INV);
+        ret |= CONVERT_BIT(exc, float_flag_divbyzero, FPCR_DZE);
+        ret |= CONVERT_BIT(exc, float_flag_overflow, FPCR_OVF);
+        ret |= CONVERT_BIT(exc, float_flag_underflow, FPCR_UNF);
+        ret |= CONVERT_BIT(exc, float_flag_inexact, FPCR_INE);
+        ret |= CONVERT_BIT(exc, float_flag_input_denormal, FPCR_DNO);
+        ret |= CONVERT_BIT(exc, float_flag_output_denormal, FPCR_DNO);
     }
-    return exc;
+    return ret;
 }
 
 static inline uint64_t float32_to_s_int(uint32_t fi)
@@ -97,14 +108,14 @@ uint64_t helper_memory_to_s(uint32_t a)
 uint64_t helper_fcvtls(CPUSW64State *env, uint64_t a)
 {
     float32 fr = int64_to_float32(a, &FP_STATUS);
-    env->error_code = soft_to_errcode_exc(env);
+    env->error_code = soft_to_fpcr_error(env);
     return float32_to_s(fr);
 }
 
 uint64_t helper_fcvtld(CPUSW64State *env, uint64_t a)
 {
     float64 fr = int64_to_float64(a, &FP_STATUS);
-    env->error_code = soft_to_errcode_exc(env);
+    env->error_code = soft_to_fpcr_error(env);
     return (uint64_t)fr;
 }
 
@@ -198,14 +209,18 @@ uint64_t helper_fris(CPUSW64State *env, uint64_t a, uint64_t roundmode)
         roundmode = env->fpcr_round_mode;
     ir = do_fcvtdl(env, a, roundmode);
     fr = int64_to_float32(ir, &FP_STATUS);
+    env->error_code |= soft_to_fpcr_error(env);
     return float32_to_s(fr);
 }
 
 uint64_t helper_frid(CPUSW64State *env, uint64_t a, uint64_t roundmode)
 {
+    float64 ret;
     if (roundmode == 5)
         roundmode = env->fpcr_round_mode;
-    return int64_to_float64(do_fcvtdl(env, a, roundmode), &FP_STATUS);
+    ret = int64_to_float64(do_fcvtdl(env, a, roundmode), &FP_STATUS);
+    env->error_code = soft_to_fpcr_error(env);
+    return ret;
 }
 
 uint64_t helper_fcvtdl(CPUSW64State *env, uint64_t a, uint64_t roundmode)
@@ -226,6 +241,7 @@ uint64_t helper_fcvtsd(CPUSW64State *env, uint64_t a)
 
     fa = s_to_float32(a);
     fr = float32_to_float64(fa, &FP_STATUS);
+    env->error_code = soft_to_fpcr_error(env);
 
     return fr;
 }
@@ -235,6 +251,7 @@ uint64_t helper_fcvtds(CPUSW64State *env, uint64_t a)
     float32 fa;
 
     fa = float64_to_float32((float64)a, &FP_STATUS);
+    env->error_code = soft_to_fpcr_error(env);
 
     return float32_to_s(fa);
 }
@@ -250,8 +267,20 @@ uint64_t helper_fcvtwl(CPUSW64State *env, uint64_t a)
 uint64_t helper_fcvtlw(CPUSW64State *env, uint64_t a)
 {
     uint64_t ret;
-    ret = (a & 0x3fffffff) << 29;
-    ret |= ((a >> 30) & 0x3) << 62;
+    int64_t longhold = a;
+    int32_t low, high;
+    low = 0x80000000;
+    high = 0x7fffffff;
+    if (longhold < low) {
+        env->error_code = FPCR_INE | FPCR_IOV;
+        ret = INT64_MINNUM;
+    } else if (longhold > high) {
+        env->error_code = FPCR_INE | FPCR_IOV;
+        ret = FINT32_MAXNUM;
+    } else {
+        ret = (a & 0x3fffffff) << 29;
+        ret |= ((a >> 30) & 0x3) << 62;
+    }
     return ret;
 }
 
@@ -263,7 +292,7 @@ uint64_t helper_fadds(CPUSW64State *env, uint64_t a, uint64_t b)
     fb = s_to_float32(b);
     fr = float32_add(fa, fb, &FP_STATUS);
 
-    env->error_code = soft_to_errcode_exc(env);
+    env->error_code = soft_to_fpcr_error(env);
     return float32_to_s(fr);
 }
 
@@ -276,7 +305,7 @@ uint64_t helper_faddd(CPUSW64State *env, uint64_t a, uint64_t b)
     fa = (float64)a;
     fb = (float64)b;
     fr = float64_add(fa, fb, &FP_STATUS);
-    env->error_code = soft_to_errcode_exc(env);
+    env->error_code = soft_to_fpcr_error(env);
     return (uint64_t)fr;
 }
 
@@ -287,7 +316,7 @@ uint64_t helper_fsubs(CPUSW64State *env, uint64_t a, uint64_t b)
     fa = s_to_float32(a);
     fb = s_to_float32(b);
     fr = float32_sub(fa, fb, &FP_STATUS);
-    env->error_code = soft_to_errcode_exc(env);
+    env->error_code = soft_to_fpcr_error(env);
     return float32_to_s(fr);
 }
 
@@ -298,7 +327,7 @@ uint64_t helper_fsubd(CPUSW64State *env, uint64_t a, uint64_t b)
     fa = (float64)a;
     fb = (float64)b;
     fr = float64_sub(fa, fb, &FP_STATUS);
-    env->error_code = soft_to_errcode_exc(env);
+    env->error_code = soft_to_fpcr_error(env);
     return (uint64_t)fr;
 }
 
@@ -309,7 +338,7 @@ uint64_t helper_fmuls(CPUSW64State *env, uint64_t a, uint64_t b)
     fa = s_to_float32(a);
     fb = s_to_float32(b);
     fr = float32_mul(fa, fb, &FP_STATUS);
-    env->error_code = soft_to_errcode_exc(env);
+    env->error_code = soft_to_fpcr_error(env);
     return float32_to_s(fr);
 }
 
@@ -320,7 +349,7 @@ uint64_t helper_fmuld(CPUSW64State *env, uint64_t a, uint64_t b)
     fa = (float64)a;
     fb = (float64)b;
     fr = float64_mul(fa, fb, &FP_STATUS);
-    env->error_code = soft_to_errcode_exc(env);
+    env->error_code = soft_to_fpcr_error(env);
     return (uint64_t)fr;
 }
 
@@ -331,7 +360,7 @@ uint64_t helper_fdivs(CPUSW64State *env, uint64_t a, uint64_t b)
     fa = s_to_float32(a);
     fb = s_to_float32(b);
     fr = float32_div(fa, fb, &FP_STATUS);
-    env->error_code = soft_to_errcode_exc(env);
+    env->error_code = soft_to_fpcr_error(env);
     return float32_to_s(fr);
 }
 
@@ -342,7 +371,7 @@ uint64_t helper_fdivd(CPUSW64State *env, uint64_t a, uint64_t b)
     fa = (float64)a;
     fb = (float64)b;
     fr = float64_div(fa, fb, &FP_STATUS);
-    env->error_code = soft_to_errcode_exc(env);
+    env->error_code = soft_to_fpcr_error(env);
 
     return (uint64_t)fr;
 }
@@ -354,7 +383,7 @@ uint64_t helper_frecs(CPUSW64State *env, uint64_t a)
     fa = s_to_float32(a);
     fb = int64_to_float32(1, &FP_STATUS);
     fr = float32_div(fb, fa, &FP_STATUS);
-    env->error_code = soft_to_errcode_exc(env);
+    env->error_code = soft_to_fpcr_error(env);
     return float32_to_s(fr);
 }
 
@@ -365,7 +394,7 @@ uint64_t helper_frecd(CPUSW64State *env, uint64_t a)
     fa = (float64)a;
     fb = int64_to_float64(1, &FP_STATUS);
     fr = float64_div(fb, fa, &FP_STATUS);
-    env->error_code = soft_to_errcode_exc(env);
+    env->error_code = soft_to_fpcr_error(env);
 
     return (uint64_t)fr;
 }
@@ -375,7 +404,7 @@ uint64_t helper_fsqrts(CPUSW64State *env, uint64_t b)
     float32 fb, fr;
     fb = s_to_float32(b);
     fr = float32_sqrt(fb, &FP_STATUS);
-    env->error_code = soft_to_errcode_exc(env);
+    env->error_code = soft_to_fpcr_error(env);
 
     return float32_to_s(fr);
 }
@@ -385,7 +414,7 @@ uint64_t helper_fsqrt(CPUSW64State *env, uint64_t b)
     float64 fr;
 
     fr = float64_sqrt(b, &FP_STATUS);
-    env->error_code = soft_to_errcode_exc(env);
+    env->error_code = soft_to_fpcr_error(env);
 
     return (uint64_t)fr;
 }
@@ -399,6 +428,7 @@ uint64_t helper_fmas(CPUSW64State *env, uint64_t a, uint64_t b, uint64_t c)
     fc = s_to_float32(c);
 
     fr = float32_muladd(fa, fb, fc, 0, &FP_STATUS);
+    env->error_code = soft_to_fpcr_error(env);
 
     return float32_to_s(fr);
 }
@@ -408,6 +438,7 @@ uint64_t helper_fmad(CPUSW64State *env, uint64_t a, uint64_t b, uint64_t c)
     float64 fr;
 
     fr = float64_muladd(a, b, c, 0, &FP_STATUS);
+    env->error_code = soft_to_fpcr_error(env);
 
     return fr;
 }
@@ -421,6 +452,7 @@ uint64_t helper_fmss(CPUSW64State *env, uint64_t a, uint64_t b, uint64_t c)
     fc = s_to_float32(c);
 
     fr = float32_muladd(fa, fb, fc, float_muladd_negate_c, &FP_STATUS);
+    env->error_code = soft_to_fpcr_error(env);
 
     return float32_to_s(fr);
 }
@@ -430,6 +462,7 @@ uint64_t helper_fmsd(CPUSW64State *env, uint64_t a, uint64_t b, uint64_t c)
     float64 fr;
 
     fr = float64_muladd(a, b, c, float_muladd_negate_c, &FP_STATUS);
+    env->error_code = soft_to_fpcr_error(env);
 
     return fr;
 }
@@ -444,6 +477,7 @@ uint64_t helper_fnmas(CPUSW64State *env, uint64_t a, uint64_t b, uint64_t c)
     int flag = float_muladd_negate_product;
 
     fr = float32_muladd(fa, fb, fc, flag, &FP_STATUS);
+    env->error_code = soft_to_fpcr_error(env);
 
     return float32_to_s(fr);
 }
@@ -454,6 +488,7 @@ uint64_t helper_fnmad(CPUSW64State *env, uint64_t a, uint64_t b, uint64_t c)
     int flag = float_muladd_negate_product;
 
     fr = float64_muladd(a, b, c, flag, &FP_STATUS);
+    env->error_code = soft_to_fpcr_error(env);
 
     return fr;
 }
@@ -467,6 +502,7 @@ uint64_t helper_fnmss(CPUSW64State *env, uint64_t a, uint64_t b, uint64_t c)
     int flag = float_muladd_negate_product | float_muladd_negate_c;
 
     fr = float32_muladd(fa, fb, fc, flag, &FP_STATUS);
+    env->error_code = soft_to_fpcr_error(env);
 
     return float32_to_s(fr);
 }
@@ -477,6 +513,7 @@ uint64_t helper_fnmsd(CPUSW64State *env, uint64_t a, uint64_t b, uint64_t c)
     int flag = float_muladd_negate_product | float_muladd_negate_c;
 
     fr = float64_muladd(a, b, c, flag, &FP_STATUS);
+    env->error_code = soft_to_fpcr_error(env);
 
     return fr;
 }
@@ -485,31 +522,49 @@ uint64_t helper_load_fpcr(CPUSW64State *env)
     return cpu_sw64_load_fpcr(env);
 }
 
-static void update_fpcr_status_mask(CPUSW64State *env)
+void update_fpcr_status_mask(CPUSW64State *env)
 {
     uint64_t t = 0;
+    uint8_t exc_ctl = env->fpcr & FPCR_MASK(EXC_CTL);
 
     /* Don't mask the inv excp:
      * EXC_CTL1 = 1
      * EXC_CTL1 = 0, input denormal, DNZ=0
      * EXC_CTL1 = 0, no input denormal or DNZ=1, INVD = 0
      */
-    if ((env->fpcr & FPCR_MASK(EXC_CTL) & 0x2)) {
-        if (env->fpcr & FPCR_MASK(EXC_CTL) & 0x1) {
-            t |= (EXC_M_INE | EXC_M_UNF | EXC_M_IOV);
-        } else {
-            t |= EXC_M_INE;
+    if (env->fpcr & FPCR_MASK(DNZ)) {
+        t |= EXC_M_DNO;
+    }
+
+    if (exc_ctl & 0x2) {
+        t |= EXC_M_INE;
+        if (exc_ctl & 0x1) {
+            t |= (EXC_M_UNF | EXC_M_IOV);
         }
     } else {
         /* INV and DNO mask */
-        if (env->fpcr & FPCR_MASK(DNZ)) t |= EXC_M_DNO;
         if (env->fpcr & FPCR_MASK(INVD)) t |= EXC_M_INV;
         if (env->fpcr & FPCR_MASK(OVFD)) t |= EXC_M_OVF;
         if (env->fpcr & FPCR_MASK(UNFD)) {
             t |= EXC_M_UNF;
         }
         if (env->fpcr & FPCR_MASK(DZED)) t |= EXC_M_DZE;
-        if (env->fpcr & FPCR_MASK(INED)) t |= EXC_M_INE;
+        if (test_feature(env, SW64_FEATURE_CORE4)) {
+            if (env->fpcr & FPCR_MASK(OVID)) {
+                t |= EXC_M_IOV;
+            }
+            if (env->fpcr & FPCR_MASK(DNOD)) {
+                t |= EXC_M_DNO;
+            }
+        }
+
+        if (exc_ctl & 0x1) {
+            t |= EXC_M_INE;
+        } else {
+            if (env->fpcr & FPCR_MASK(INED)) {
+                t |= EXC_M_INE;
+            }
+        }
     }
 
     env->fpcr_exc_enable = t;
@@ -563,36 +618,56 @@ void helper_setfpcrx(CPUSW64State *env, uint64_t val)
 }
 
 #ifndef CONFIG_USER_ONLY
-static uint32_t soft_to_exc_type(uint64_t exc)
+static uint64_t fpcr_error_to_soft_exc(uint64_t exc)
 {
-    uint32_t ret = 0;
+    uint64_t ret = 0;
 
     if (unlikely(exc)) {
-        ret |= CONVERT_BIT(exc, float_flag_invalid, EXC_M_INV);
-        ret |= CONVERT_BIT(exc, float_flag_divbyzero, EXC_M_DZE);
-        ret |= CONVERT_BIT(exc, float_flag_overflow, EXC_M_OVF);
-        ret |= CONVERT_BIT(exc, float_flag_underflow, EXC_M_UNF);
-        ret |= CONVERT_BIT(exc, float_flag_inexact, EXC_M_INE);
+        ret |= CONVERT_BIT(exc, FPCR_INV, EXC_M_INV);
+        ret |= CONVERT_BIT(exc, FPCR_DZE, EXC_M_DZE);
+        ret |= CONVERT_BIT(exc, FPCR_OVF, EXC_M_OVF);
+        ret |= CONVERT_BIT(exc, FPCR_UNF, EXC_M_UNF);
+        ret |= CONVERT_BIT(exc, FPCR_INE, EXC_M_INE);
+        ret |= CONVERT_BIT(exc, FPCR_IOV, EXC_M_IOV);
+        ret |= CONVERT_BIT(exc, FPCR_DNO, EXC_M_DNO);
     }
 
     return ret;
 }
-static void fp_exc_raise1(CPUSW64State *env, uintptr_t retaddr, uint64_t exc,
-                          uint32_t regno)
+
+static void fp_exc_raise1(CPUSW64State *env, uintptr_t retaddr,
+                          uint64_t fpcr_error, uint32_t regno)
 {
-    if (!likely(exc))
-        return;
-    arith_excp(env, retaddr, exc, 1ull << regno);
+    uint64_t soft_exc = 0;
+
+    if (unlikely(fpcr_error)) {
+        env->fpcr |= fpcr_error;
+        if (test_feature(env, SW64_FEATURE_CORE4)) {
+            env->csr[WR_FREGS] = 0x1;
+        }
+        soft_exc = fpcr_error_to_soft_exc(fpcr_error);
+    }
+
+    if (soft_exc) {
+        soft_exc &= ~(env->fpcr_exc_enable);
+        if (soft_exc) {
+            /* if FPCR[1] == 0, need to add EXC_M_SWC */
+            if (!(env->fpcr & 0x2)) {
+                soft_exc |= EXC_M_SWC;
+            }
+            /* add 5 bits destinatioin register field to EXC_SUM[REG] */
+            soft_exc |= ((regno & 0x1f) << 8);
+            arith_excp(env, retaddr, soft_exc, 1ull << regno);
+        }
+    }
 }
 
 void helper_fp_exc_raise(CPUSW64State *env, uint32_t regno)
 {
-    uint64_t exc = env->error_code;
-    uint32_t exc_type = soft_to_exc_type(exc);
+    uint64_t fpcr_error = env->error_code;
 
-    if (exc_type) {
-        exc_type &= ~(env->fpcr_exc_enable);
-        if (exc_type) fp_exc_raise1(env, GETPC(), exc_type | EXC_M_SWC, regno);
+    if (fpcr_error) {
+        fp_exc_raise1(env, GETPC(), fpcr_error, regno);
     }
 }
 #endif
@@ -602,21 +677,18 @@ void helper_ieee_input(CPUSW64State *env, uint64_t val)
 #ifndef CONFIG_USER_ONLY
     uint32_t exp = (uint32_t)(val >> 52) & 0x7ff;
     uint64_t frac = val & 0xfffffffffffffull;
+    uint64_t fpcr_error = 0;
 
     if (exp == 0) {
         /* Denormals without /S raise an exception.  */
         if (frac != 0) {
+            fpcr_error = FPCR_DNO | FPCR_INE;
         }
     } else if (exp == 0x7ff) {
         /* Infinity or NaN.  */
-        uint32_t exc_type = EXC_M_INV;
-
-        if (exc_type) {
-            exc_type &= ~(env->fpcr_exc_enable);
-            if (exc_type)
-                fp_exc_raise1(env, GETPC(), exc_type | EXC_M_SWC, 32);
-        }
+        fpcr_error = FPCR_INV;
     }
+    fp_exc_raise1(env, GETPC(), fpcr_error, 32);
 #endif
 }
 
@@ -646,7 +718,7 @@ uint64_t helper_fcmpun(CPUSW64State *env, uint64_t a, uint64_t b)
     if (float64_unordered_quiet(fa, fb, &FP_STATUS)) {
         ret = 0x4000000000000000ULL;
     }
-    env->error_code = soft_to_errcode_exc(env);
+    env->error_code = soft_to_fpcr_error(env);
 
     return ret;
 }
@@ -662,7 +734,7 @@ uint64_t helper_fcmpeq(CPUSW64State *env, uint64_t a, uint64_t b)
     if (float64_eq_quiet(fa, fb, &FP_STATUS)) {
         ret = 0x4000000000000000ULL;
     }
-    env->error_code = soft_to_errcode_exc(env);
+    env->error_code = soft_to_fpcr_error(env);
 
     return ret;
 }
@@ -678,7 +750,7 @@ uint64_t helper_fcmple(CPUSW64State *env, uint64_t a, uint64_t b)
     if (float64_le_quiet(fa, fb, &FP_STATUS)) {
         ret = 0x4000000000000000ULL;
     }
-    env->error_code = soft_to_errcode_exc(env);
+    env->error_code = soft_to_fpcr_error(env);
 
     return ret;
 }
@@ -694,7 +766,7 @@ uint64_t helper_fcmplt(CPUSW64State *env, uint64_t a, uint64_t b)
     if (float64_lt_quiet(fa, fb, &FP_STATUS)) {
         ret = 0x4000000000000000ULL;
     }
-    env->error_code = soft_to_errcode_exc(env);
+    env->error_code = soft_to_fpcr_error(env);
 
     return ret;
 }
@@ -710,7 +782,7 @@ uint64_t helper_fcmpge(CPUSW64State *env, uint64_t a, uint64_t b)
     if (float64_le_quiet(fb, fa, &FP_STATUS)) {
         ret = 0x4000000000000000ULL;
     }
-    env->error_code = soft_to_errcode_exc(env);
+    env->error_code = soft_to_fpcr_error(env);
 
     return ret;
 }
@@ -726,7 +798,7 @@ uint64_t helper_fcmpgt(CPUSW64State *env, uint64_t a, uint64_t b)
     if (float64_lt_quiet(fb, fa, &FP_STATUS)) {
         ret = 0x4000000000000000ULL;
     }
-    env->error_code = soft_to_errcode_exc(env);
+    env->error_code = soft_to_fpcr_error(env);
 
     return ret;
 }
@@ -743,7 +815,7 @@ uint64_t helper_fcmpge_s(CPUSW64State *env, uint64_t a, uint64_t b)
     if (float64_le_quiet(fb, fa, &FP_STATUS)) {
         ret = 0x4000000000000000ULL;
     }
-    env->error_code = soft_to_errcode_exc(env);
+    env->error_code = soft_to_fpcr_error(env);
 
     return ret;
 }
@@ -760,7 +832,7 @@ uint64_t helper_fcmple_s(CPUSW64State *env, uint64_t a, uint64_t b)
     if (float64_le_quiet(fa, fb, &FP_STATUS)) {
         ret = 0x4000000000000000ULL;
     }
-    env->error_code = soft_to_errcode_exc(env);
+    env->error_code = soft_to_fpcr_error(env);
 
     return ret;
 }

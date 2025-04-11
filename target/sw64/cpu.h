@@ -254,6 +254,7 @@ void sw64_stl_phys(CPUState *cs, hwaddr addr, uint64_t val);
 uint64_t sw64_ldw_phys(CPUState *cs, hwaddr addr);
 void sw64_stw_phys(CPUState *cs, hwaddr addr, uint64_t val);
 uint64_t cpu_sw64_load_fpcr(CPUSW64State *env);
+void update_fpcr_status_mask(CPUSW64State *env);
 #ifndef CONFIG_USER_ONLY
 void sw64_cpu_do_interrupt(CPUState *cs);
 bool sw64_cpu_exec_interrupt(CPUState *cpu, int int_req);
@@ -375,28 +376,35 @@ enum {
 enum {
     CSR_SHIFT_AND_MASK(FPCR, EXC_CTL, 0, 2),
     CSR_SHIFT_AND_MASK(FPCR, EXC_CTL_WEN, 2, 1),
-    CSR_SHIFT_AND_MASK(FPCR, RSV0, 3, 1),
+    CSR_SHIFT_AND_MASK(FPCR, BF16, 3, 1),
     CSR_SHIFT_AND_MASK(FPCR, INV3, 4, 1),
-    CSR_SHIFT_AND_MASK(FPCR, ZERO0, 5, 1),
+    CSR_SHIFT_AND_MASK(FPCR, DZE3, 5, 1),
     CSR_SHIFT_AND_MASK(FPCR, OVF3, 6, 1),
     CSR_SHIFT_AND_MASK(FPCR, UNF3, 7, 1),
     CSR_SHIFT_AND_MASK(FPCR, INE3, 8, 1),
-    CSR_SHIFT_AND_MASK(FPCR, ZERO1, 9, 1),
-    CSR_SHIFT_AND_MASK(FPCR, RSV1, 10, 10),
+    CSR_SHIFT_AND_MASK(FPCR, OVI3, 9, 1),
+    CSR_SHIFT_AND_MASK(FPCR, DNO3, 10, 1),
+    CSR_SHIFT_AND_MASK(FPCR, RSV1, 11, 9),
     CSR_SHIFT_AND_MASK(FPCR, INV2, 20, 1),
-    CSR_SHIFT_AND_MASK(FPCR, ZERO2, 21, 1),
+    CSR_SHIFT_AND_MASK(FPCR, DZE2, 21, 1),
     CSR_SHIFT_AND_MASK(FPCR, OVF2, 22, 1),
     CSR_SHIFT_AND_MASK(FPCR, UNF2, 23, 1),
     CSR_SHIFT_AND_MASK(FPCR, INE2, 24, 1),
-    CSR_SHIFT_AND_MASK(FPCR, ZERO3, 25, 1),
-    CSR_SHIFT_AND_MASK(FPCR, RSV2, 26, 10),
+    CSR_SHIFT_AND_MASK(FPCR, OVI2, 25, 1),
+    CSR_SHIFT_AND_MASK(FPCR, DNO2, 26, 1),
+    CSR_SHIFT_AND_MASK(FPCR, RSV2, 27, 9),
     CSR_SHIFT_AND_MASK(FPCR, INV1, 36, 1),
-    CSR_SHIFT_AND_MASK(FPCR, ZERO4, 37, 1),
+    CSR_SHIFT_AND_MASK(FPCR, DZE1, 37, 1),
     CSR_SHIFT_AND_MASK(FPCR, OVF1, 38, 1),
     CSR_SHIFT_AND_MASK(FPCR, UNF1, 39, 1),
     CSR_SHIFT_AND_MASK(FPCR, INE1, 40, 1),
-    CSR_SHIFT_AND_MASK(FPCR, ZERO5, 41, 1),
-    CSR_SHIFT_AND_MASK(FPCR, RSV3, 42, 6),
+    CSR_SHIFT_AND_MASK(FPCR, OVI1, 41, 1),
+    CSR_SHIFT_AND_MASK(FPCR, DNO1, 42, 1),
+    CSR_SHIFT_AND_MASK(FPCR, RSV3, 43, 1),
+    CSR_SHIFT_AND_MASK(FPCR, EXUN, 44, 1),
+    CSR_SHIFT_AND_MASK(FPCR, OVID, 45, 1),
+    CSR_SHIFT_AND_MASK(FPCR, DNO0, 46, 1),
+    CSR_SHIFT_AND_MASK(FPCR, DNOD, 47, 1),
     CSR_SHIFT_AND_MASK(FPCR, DNZ, 48, 1),
     CSR_SHIFT_AND_MASK(FPCR, INVD, 49, 1),
     CSR_SHIFT_AND_MASK(FPCR, DZED, 50, 1),
@@ -422,7 +430,15 @@ enum {
 #define EXC_M_UNF 16 /* Underflow */
 #define EXC_M_INE 32 /* Inexact result */
 #define EXC_M_IOV 64 /* Integer Overflow */
-#define EXC_M_DNO 128 /* Denomal operation */
+#define EXC_M_DNO (1ULL << 40) /* Denomal operation */
+
+#define FPCR_IOV                (1ULL << 57)
+#define FPCR_INE                (1ULL << 56)
+#define FPCR_UNF                (1ULL << 55)
+#define FPCR_OVF                (1ULL << 54)
+#define FPCR_DZE                (1ULL << 53)
+#define FPCR_INV                (1ULL << 52)
+#define FPCR_DNO                (1ULL << 46)
 
 G_NORETURN void dynamic_excp(CPUSW64State *env, uintptr_t retaddr, int excp,
     int error);

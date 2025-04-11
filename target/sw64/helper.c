@@ -267,7 +267,6 @@ void sw64_cpu_do_interrupt(CPUState *cs)
     case EXCP_ARITH:
         env->error_code = -1;
         env->csr[EXC_PC] = env->pc - 4;
-        env->csr[EXC_SUM] = 1;
         i = 0xB80;
         break;
     case EXCP_UNALIGN:
@@ -372,35 +371,6 @@ done:
     return false;
 }
 #endif
-
-static void update_fpcr_status_mask(CPUSW64State* env) {
-    uint64_t t = 0;
-
-    /* Don't mask the inv excp:
-     * EXC_CTL1 = 1
-     * EXC_CTL1 = 0, input denormal, DNZ=0
-     * EXC_CTL1 = 0, no input denormal or DNZ=1, INVD = 0
-     */
-    if ((env->fpcr & FPCR_MASK(EXC_CTL) & 0x2)) {
-        if (env->fpcr & FPCR_MASK(EXC_CTL) & 0x1) {
-            t |= (EXC_M_INE | EXC_M_UNF | EXC_M_IOV);
-        } else {
-            t |= EXC_M_INE;
-        }
-    } else {
-        /* INV and DNO mask */
-        if (env->fpcr & FPCR_MASK(DNZ)) t |= EXC_M_DNO;
-        if (env->fpcr & FPCR_MASK(INVD)) t |= EXC_M_INV;
-        if (env->fpcr & FPCR_MASK(OVFD)) t |= EXC_M_OVF;
-        if (env->fpcr & FPCR_MASK(UNFD)) {
-            t |= EXC_M_UNF;
-        }
-        if (env->fpcr & FPCR_MASK(DZED)) t |= EXC_M_DZE;
-        if (env->fpcr & FPCR_MASK(INED)) t |= EXC_M_INE;
-    }
-
-    env->fpcr_exc_enable = t;
-}
 
 void cpu_sw64_store_fpcr(CPUSW64State* env, uint64_t val) {
     uint64_t fpcr = val;
