@@ -1373,6 +1373,42 @@ static void gen_fcvtdl(int rb, int rc, uint64_t round_mode)
     gen_fp_exc_raise(rc);
 }
 
+static void gen_cmovdl(DisasContext *ctx, int rb, int rc, uint64_t round_mode)
+{
+    TCGv tmp64;
+    tmp64 = tcg_temp_new_i64();
+    tcg_gen_movi_i64(tmp64, round_mode);
+    gen_helper_cmovdl(load_gir(ctx, rc), tcg_env, cpu_fr[rb], tmp64);
+    gen_fp_exc_raise(rc);
+}
+
+static void gen_cmovdlu(DisasContext *ctx, int rb, int rc, uint64_t round_mode)
+{
+    TCGv tmp64;
+    tmp64 = tcg_temp_new_i64();
+    tcg_gen_movi_i64(tmp64, round_mode);
+    gen_helper_cmovdlu(load_gir(ctx, rc), tcg_env, cpu_fr[rb], tmp64);
+    gen_fp_exc_raise(rc);
+}
+
+static void gen_cmovdw(DisasContext *ctx, int rb, int rc, uint64_t round_mode)
+{
+    TCGv tmp64;
+    tmp64 = tcg_temp_new_i64();
+    tcg_gen_movi_i64(tmp64, round_mode);
+    gen_helper_cmovdw(load_gir(ctx, rc), tcg_env, cpu_fr[rb], tmp64);
+    gen_fp_exc_raise(rc);
+}
+
+static void gen_cmovdwu(DisasContext *ctx, int rb, int rc, uint64_t round_mode)
+{
+    TCGv tmp64;
+    tmp64 = tcg_temp_new_i64();
+    tcg_gen_movi_i64(tmp64, round_mode);
+    gen_helper_cmovdwu(load_gir(ctx, rc), tcg_env, cpu_fr[rb], tmp64);
+    gen_fp_exc_raise(rc);
+}
+
 static void gen_transformat(int rb, int rc,
                             void (*helper)(TCGv, TCGv_ptr, TCGv, TCGv),
                             uint64_t round_mode)
@@ -1492,6 +1528,12 @@ static void cal_with_fregs_2(DisasContext *ctx, uint8_t rc, uint8_t ra,
         gen_helper_fcvtls(cpu_fr[rc], tcg_env, cpu_fr[rb]);
         gen_fp_exc_raise(rc);
         break;
+    case 0x2e:
+        /* FCVTHS */
+        arch_assert(test_feature(ctx->env, SW64_FEATURE_CORE4));
+        gen_helper_fcvths(cpu_fr[rc], tcg_env, cpu_fr[rb]);
+        gen_fp_exc_raise(rc);
+        break;
     case 0x2f:
         /* FCVTLD */
         gen_helper_fcvtld(cpu_fr[rc], tcg_env, cpu_fr[rb]);
@@ -1535,6 +1577,54 @@ static void cal_with_fregs_2(DisasContext *ctx, uint8_t rc, uint8_t ra,
     case 0x41:
         /* IFMOVD */
         tcg_gen_mov_i64(cpu_fr[rc], load_gir(ctx, ra));
+        break;
+    case 0x48:
+        /* CMOVLS */
+        arch_assert(test_feature(ctx->env, SW64_FEATURE_CORE4));
+        gen_helper_cmovls(cpu_fr[rc], tcg_env, load_gir(ctx, rb));
+        gen_fp_exc_raise(rc);
+        break;
+    case 0x49:
+        /* CMOVWS */
+        arch_assert(test_feature(ctx->env, SW64_FEATURE_CORE4));
+        gen_helper_cmovws(cpu_fr[rc], tcg_env, load_gir(ctx, rb));
+        gen_fp_exc_raise(rc);
+        break;
+    case 0x4a:
+        /* CMOVLD */
+        arch_assert(test_feature(ctx->env, SW64_FEATURE_CORE4));
+        gen_helper_cmovld(cpu_fr[rc], tcg_env, load_gir(ctx, rb));
+        gen_fp_exc_raise(rc);
+        break;
+    case 0x4b:
+        /* CMOVWD */
+        arch_assert(test_feature(ctx->env, SW64_FEATURE_CORE4));
+        gen_helper_cmovwd(cpu_fr[rc], tcg_env, load_gir(ctx, rb));
+        gen_fp_exc_raise(rc);
+        break;
+    case 0x4c:
+        /* CMOVULS */
+        arch_assert(test_feature(ctx->env, SW64_FEATURE_CORE4));
+        gen_helper_cmovuls(cpu_fr[rc], tcg_env, load_gir(ctx, rb));
+        gen_fp_exc_raise(rc);
+        break;
+    case 0x4d:
+        /* CMOVUWS */
+        arch_assert(test_feature(ctx->env, SW64_FEATURE_CORE4));
+        gen_helper_cmovuws(cpu_fr[rc], tcg_env, load_gir(ctx, rb));
+        gen_fp_exc_raise(rc);
+        break;
+    case 0x4e:
+        /* CMOVULD */
+        arch_assert(test_feature(ctx->env, SW64_FEATURE_CORE4));
+        gen_helper_cmovuld(cpu_fr[rc], tcg_env, load_gir(ctx, rb));
+        gen_fp_exc_raise(rc);
+        break;
+    case 0x4f:
+        /* CMOVUWD */
+        arch_assert(test_feature(ctx->env, SW64_FEATURE_CORE4));
+        gen_helper_cmovuwd(cpu_fr[rc], tcg_env, load_gir(ctx, rb));
+        gen_fp_exc_raise(rc);
         break;
     case 0x50:
         /* RFPCR */
@@ -2727,11 +2817,95 @@ DisasJumpType translate_one(DisasContextBase *dcbase, uint32_t insn,
                 tmp32 = tcg_temp_new_i32();
                 gen_helper_s_to_memory(tmp32, va);
                 tcg_gen_ext_i32_i64(vc, tmp32);
+            } else if (fn11 == 0x72) {
+                /* CMOVDL */
+                arch_assert(test_feature(ctx->env, SW64_FEATURE_CORE4));
+                gen_helper_cmovdl_dyn(load_gir(ctx, rc), tcg_env, cpu_fr[rb]);
+                gen_fp_exc_raise(rc);
+            } else if (fn11 == 0x74) {
+                /* CMOVDL_G */
+                arch_assert(test_feature(ctx->env, SW64_FEATURE_CORE4));
+                gen_cmovdl(ctx, rb, rc, 0);
             } else if (fn11 == 0x78) {
                 /* FIMOVD */
                 va = cpu_fr[ra];
                 vc = load_gir(ctx, rc);
                 tcg_gen_mov_i64(vc, va);
+            } else if (fn11 == 0x7A) {
+                /* CMOVDL_P */
+                arch_assert(test_feature(ctx->env, SW64_FEATURE_CORE4));
+                gen_cmovdl(ctx, rb, rc, 2);
+            } else if (fn11 == 0x7C) {
+                /* CMOVDL_Z */
+                arch_assert(test_feature(ctx->env, SW64_FEATURE_CORE4));
+                gen_cmovdl(ctx, rb, rc, 3);
+            } else if (fn11 == 0x80) {
+                /* CMOVDL_N */
+                arch_assert(test_feature(ctx->env, SW64_FEATURE_CORE4));
+                gen_cmovdl(ctx, rb, rc, 1);
+            } else if (fn11 == 0x81) {
+                /* CMOVDLU */
+                arch_assert(test_feature(ctx->env, SW64_FEATURE_CORE4));
+                gen_helper_cmovdlu_dyn(load_gir(ctx, rc), tcg_env, cpu_fr[rb]);
+                gen_fp_exc_raise(rc);
+            } else if (fn11 == 0x82) {
+                /* CMOVDLU_G */
+                arch_assert(test_feature(ctx->env, SW64_FEATURE_CORE4));
+                gen_cmovdlu(ctx, rb, rc, 0);
+            } else if (fn11 == 0x83) {
+                /* CMOVDLU_P */
+                arch_assert(test_feature(ctx->env, SW64_FEATURE_CORE4));
+                gen_cmovdlu(ctx, rb, rc, 2);
+            } else if (fn11 == 0x84) {
+                /* CMOVDLU_Z */
+                arch_assert(test_feature(ctx->env, SW64_FEATURE_CORE4));
+                gen_cmovdlu(ctx, rb, rc, 3);
+            } else if (fn11 == 0x85) {
+                /* CMOVDLU_N */
+                arch_assert(test_feature(ctx->env, SW64_FEATURE_CORE4));
+                gen_cmovdlu(ctx, rb, rc, 1);
+            } else if (fn11 == 0x86) {
+                /* CMOVDWU */
+                arch_assert(test_feature(ctx->env, SW64_FEATURE_CORE4));
+                gen_helper_cmovdwu_dyn(load_gir(ctx, rc), tcg_env, cpu_fr[rb]);
+                gen_fp_exc_raise(rc);
+            } else if (fn11 == 0x87) {
+                /* CMOVDWU_G */
+                arch_assert(test_feature(ctx->env, SW64_FEATURE_CORE4));
+                gen_cmovdwu(ctx, rb, rc, 0);
+            } else if (fn11 == 0x88) {
+                /* CMOVDWU_P */
+                arch_assert(test_feature(ctx->env, SW64_FEATURE_CORE4));
+                gen_cmovdwu(ctx, rb, rc, 2);
+            } else if (fn11 == 0x89) {
+                /* CMOVDWU_Z */
+                arch_assert(test_feature(ctx->env, SW64_FEATURE_CORE4));
+                gen_cmovdwu(ctx, rb, rc, 3);
+            } else if (fn11 == 0x8A) {
+                /* CMOVDWU_N */
+                arch_assert(test_feature(ctx->env, SW64_FEATURE_CORE4));
+                gen_cmovdwu(ctx, rb, rc, 1);
+            } else if (fn11 == 0x8B) {
+                /* CMOVDW */
+                arch_assert(test_feature(ctx->env, SW64_FEATURE_CORE4));
+                gen_helper_cmovdw_dyn(load_gir(ctx, rc), tcg_env, cpu_fr[rb]);
+                gen_fp_exc_raise(rc);
+            } else if (fn11 == 0x8C) {
+                /* CMOVDW_G */
+                arch_assert(test_feature(ctx->env, SW64_FEATURE_CORE4));
+                gen_cmovdw(ctx, rb, rc, 0);
+            } else if (fn11 == 0x8D) {
+                /* CMOVDW_P */
+                arch_assert(test_feature(ctx->env, SW64_FEATURE_CORE4));
+                gen_cmovdw(ctx, rb, rc, 2);
+            } else if (fn11 == 0x8E) {
+                /* CMOVDW_Z */
+                arch_assert(test_feature(ctx->env, SW64_FEATURE_CORE4));
+                gen_cmovdw(ctx, rb, rc, 3);
+            } else if (fn11 == 0x8F) {
+                /* CMOVDW_N */
+                arch_assert(test_feature(ctx->env, SW64_FEATURE_CORE4));
+                gen_cmovdw(ctx, rb, rc, 1);
             } else {
                 va = load_gir(ctx, ra);
                 vb = load_gir(ctx, rb);
@@ -4487,7 +4661,7 @@ DisasJumpType translate_one(DisasContextBase *dcbase, uint32_t insn,
                 arch_assert(test_feature(ctx->env, SW64_FEATURE_CORE4));
                 va = tcg_constant_i64(ra);
                 vb = tcg_constant_i64(rb);
-                vc = tcg_constant_i64(rd);
+                vc = tcg_constant_i64(disp5);
                 vd = tcg_constant_i64(rc);
                 gen_helper_vfcvtsh(tcg_env, va, vb, vc, vd);
                 break;
@@ -4495,10 +4669,19 @@ DisasJumpType translate_one(DisasContextBase *dcbase, uint32_t insn,
                 /* VFCVTHS */
                 arch_assert(test_feature(ctx->env, SW64_FEATURE_CORE4));
                 va = tcg_constant_i64(ra);
-                vb = tcg_constant_i64(rb);
-                vc = tcg_constant_i64(rd);
+                vc = tcg_constant_i64(disp5);
                 vd = tcg_constant_i64(rc);
-                gen_helper_vfcvths(tcg_env, va, vb, vc, vd);
+                gen_helper_vfcvths(tcg_env, va, vc, vd);
+                break;
+            case 0x37:
+                /* FCVTSH */
+                arch_assert(test_feature(ctx->env, SW64_FEATURE_CORE4));
+                va = cpu_fr[ra];
+                vb = cpu_fr[rb];
+                vc = tcg_constant_i64(disp5);
+                vd = cpu_fr[rc];
+                gen_helper_fcvtsh(vd, tcg_env, va, vb, vc);
+                gen_fp_exc_raise(rc);
                 break;
             default:
                 printf("ILLEGAL BELOW OPC[%x] func[%08x]\n", opc, fn6);
