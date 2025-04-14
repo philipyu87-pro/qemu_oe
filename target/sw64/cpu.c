@@ -242,7 +242,7 @@ static void core4_init(Object *obj)
     CPUState *cs = CPU(obj);
     CPUSW64State *env = cpu_env(cs);
 #ifdef CONFIG_USER_ONLY
-    env->fpcr = 0x680e800000000000;
+    env->fpcr = 0x680fa00000000000;
 #endif
     set_feature(env, SW64_FEATURE_CORE4);
 }
@@ -336,8 +336,13 @@ static void sw64_cpu_reset(DeviceState *dev)
         env->pc = env->hm_entry;
         env->flags = ENV_FLAG_HM_MODE;
         env->csr[CID] = cpu->core_id;
+        env->fpcr = FPCR_MASK(INED) | FPCR_MASK(UNFD) |
+                    (FPCR_MASK(DYN) & (0x2ull << FPCR_DYN_S)) |
+                    FPCR_MASK(OVFD) | FPCR_MASK(DZED) |
+                    FPCR_MASK(INVD) | FPCR_MASK(DNOD);
         if (test_feature(env, SW64_FEATURE_CORE4)) {
             env->csr[WR_FREGS] = 0;
+            env->fpcr |= FPCR_MASK(OVID) | FPCR_MASK(DNZ);
             if (cpu->core_id == 0) {
                 env->ir[16] = 0xA2024;
                 env->ir[17] = dtb_start_c4;
