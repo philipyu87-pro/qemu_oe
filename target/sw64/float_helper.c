@@ -851,11 +851,9 @@ void helper_store_fpcr(CPUSW64State *env, uint64_t val)
 
 void helper_setfpcrx(CPUSW64State *env, uint64_t val)
 {
-    if (env->fpcr & FPCR_MASK(EXC_CTL_WEN)) {
         env->fpcr &= ~3UL;
-        env->fpcr |= val & 0x3;
+        env->fpcr |= val & FPCR_MASK(EXC_CTL);
         update_fpcr_status_mask(env);
-    }
 }
 
 #ifndef CONFIG_USER_ONLY

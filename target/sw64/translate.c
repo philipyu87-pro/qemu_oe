@@ -761,7 +761,7 @@ static void cal_with_iregs_2(DisasContext *ctx, TCGv vc, TCGv va, TCGv vb,
         tcg_gen_andi_i64(tmp, vb, 0x1f);
         tcg_gen_ext32u_i64(tmp1, va);
         tcg_gen_shl_i64(vc, tmp1, tmp);
-        tcg_gen_ext32u_i64(vc, vc);
+        tcg_gen_ext32s_i64(vc, vc);
         break;
     case 0x4D:
         /* SRLW */
@@ -771,7 +771,7 @@ static void cal_with_iregs_2(DisasContext *ctx, TCGv vc, TCGv va, TCGv vb,
         tcg_gen_andi_i64(tmp, vb, 0x1f);
         tcg_gen_ext32u_i64(tmp1, va);
         tcg_gen_shr_i64(vc, tmp1, tmp);
-        tcg_gen_ext32u_i64(vc, vc);
+        tcg_gen_ext32s_i64(vc, vc);
         break;
     case 0x4E:
         /* SRAW */
@@ -781,7 +781,7 @@ static void cal_with_iregs_2(DisasContext *ctx, TCGv vc, TCGv va, TCGv vb,
         tcg_gen_andi_i64(tmp, vb, 0x1f);
         tcg_gen_ext32s_i64(tmp1, va);
         tcg_gen_sar_i64(vc, tmp1, tmp);
-        tcg_gen_ext32u_i64(vc, vc);
+        tcg_gen_ext32s_i64(vc, vc);
         break;
     case 0x4F:
         /* ROLW */
@@ -792,7 +792,7 @@ static void cal_with_iregs_2(DisasContext *ctx, TCGv vc, TCGv va, TCGv vb,
         tcg_gen_extrl_i64_i32(tmpa, va);
         tcg_gen_extrl_i64_i32(tmpb, vb);
         tcg_gen_rotl_i32(tmpc, tmpa, tmpb);
-        tcg_gen_extu_i32_i64(vc, tmpc);
+        tcg_gen_ext_i32_i64(vc, tmpc);
         break;
     case 0x50:
         /* EXTLB */
