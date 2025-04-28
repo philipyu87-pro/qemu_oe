@@ -336,9 +336,12 @@ static void sw64_cpu_reset(DeviceState *dev)
         env->pc = env->hm_entry;
         env->flags = ENV_FLAG_HM_MODE;
         env->csr[CID] = cpu->core_id;
-        if (test_feature(env, SW64_FEATURE_CORE4) && cpu->core_id == 0) {
-            env->ir[16] = 0xA2024;
-            env->ir[17] = dtb_start_c4;
+        if (test_feature(env, SW64_FEATURE_CORE4)) {
+            env->csr[WR_FREGS] = 0;
+            if (cpu->core_id == 0) {
+                env->ir[16] = 0xA2024;
+                env->ir[17] = dtb_start_c4;
+            }
         }
     }
 

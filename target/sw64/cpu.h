@@ -326,6 +326,7 @@ enum {
         SWCSR(C4_DTB_UPCR,      0x58),
         SWCSR(C4_PTBR_SYS,      0x68),
         SWCSR(C4_PTBR_USR,      0x69),
+        SWCSR(WR_FREGS,         0xc8),
         SWCSR(SOFT_CID,         0xc9),
         SWCSR(SHTCLOCK,         0xca),
 };

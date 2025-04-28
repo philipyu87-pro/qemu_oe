@@ -434,6 +434,9 @@ static inline void gen_load_mem(
     va = (fp ? cpu_fr[ra] : load_gir(ctx, ra));
     tcg_gen_qemu_load(va, addr, ctx->mem_idx);
     gen_helper_trace_mem(tcg_env, addr, va);
+    if (fp && test_feature(ctx->env, SW64_FEATURE_CORE4)) {
+        ctx->env->csr[WR_FREGS] = 0x1;
+    }
 
 }
 
@@ -1104,6 +1107,9 @@ static inline void gen_load_mem_simd(
     }
 
     tcg_gen_qemu_load(ra, addr, ctx->mem_idx);
+    if (test_feature(ctx->env, SW64_FEATURE_CORE4)) {
+        ctx->env->csr[WR_FREGS] = 0x1;
+    }
 }
 
 static inline void gen_store_mem_simd(
@@ -2727,15 +2733,27 @@ DisasJumpType translate_one(DisasContextBase *dcbase, uint32_t insn,
             break;
         case 0x18:
             if (unlikely(rc == 31)) break;
+            if (test_feature(ctx->env, SW64_FEATURE_CORE4)) {
+                tmp64 = tcg_constant_i64(1);
+                write_csr(WR_FREGS, tmp64, ctx->env);
+            }
             cal_with_fregs_2(ctx, rc, ra, rb, fn8);
             break;
         case 0x19:
             if (unlikely(rc == 31)) break;
+            if (test_feature(ctx->env, SW64_FEATURE_CORE4)) {
+                tmp64 = tcg_constant_i64(1);
+                write_csr(WR_FREGS, tmp64, ctx->env);
+            }
             cal_with_fregs_4(ctx, rc, ra, rb, rd, fn6);
             break;
         case 0x1A:
             /* SIMD */
             if (unlikely(rc == 31)) break;
+            if (test_feature(ctx->env, SW64_FEATURE_CORE4)) {
+                tmp64 = tcg_constant_i64(1);
+                write_csr(WR_FREGS, tmp64, ctx->env);
+            }
             switch (fn8) {
             case 0x00:
                 /* VADDW */
@@ -4079,6 +4097,10 @@ DisasJumpType translate_one(DisasContextBase *dcbase, uint32_t insn,
         case 0x1B:
             /* SIMD */
             if (unlikely(rc == 31)) break;
+            if (test_feature(ctx->env, SW64_FEATURE_CORE4)) {
+                tmp64 = tcg_constant_i64(1);
+                write_csr(WR_FREGS, tmp64, ctx->env);
+            }
             switch (fn6) {
             case 0x00:
                 /* VMAS */
