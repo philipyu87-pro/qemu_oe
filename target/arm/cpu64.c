@@ -857,34 +857,12 @@ static void aarch64_tengyun_s5000c_initfn(Object *obj)
 {
     ARMCPU *cpu = ARM_CPU(obj);
 
-    aarch64_a72_initfn(obj);
-
-    cpu->midr = 0x700f8620;
-    cpu->ctr = 0x9444c004;
-    cpu->isar.id_isar0 = 0x2101110;
-    cpu->isar.id_isar1 = 0x1311211;
-    cpu->isar.id_isar2 = 0x21232042;
-    cpu->isar.id_isar3 = 0x1112131;
-    cpu->isar.id_isar4 = 0x10142;
-    cpu->isar.id_isar5 = 0x1011121;
-    cpu->isar.id_mmfr0 = 0x10201105;
-    cpu->isar.id_mmfr1 = 0x40000000;
-    cpu->isar.id_mmfr2 = 0x1260000;
-    cpu->isar.id_mmfr3 = 0x2122211;
-    cpu->isar.id_mmfr4 = 0x21110;
-    cpu->isar.mvfr0 = 0x10110222;
-    cpu->isar.mvfr1 = 0x13211111;
-    cpu->isar.mvfr2 = 0x43;
-    cpu->isar.id_dfr0 = 0x4010088;
-    cpu->isar.id_pfr0 = 0x10131;
-    cpu->isar.id_pfr1 = 0x10010000;
-    cpu->isar.id_aa64pfr0 = 0x1100000011111112;
-    cpu->isar.id_aa64dfr0 = 0x10305408;
-    cpu->isar.id_aa64isar0 = 0x111110212120;
-    cpu->isar.id_aa64isar1 = 0x100001;
-    cpu->isar.id_aa64mmfr0 = 0x101125;
-    cpu->isar.id_aa64mmfr1 = 0x10212122;
-    cpu->isar.id_aa64mmfr2 = 0x1011;
+    if (kvm_enabled()) {
+        kvm_arm_set_cpu_features_from_host(cpu);
+    } else {
+        aarch64_a72_initfn(obj);
+        cpu->midr = 0x700f8620;
+    }
 }
 
 
