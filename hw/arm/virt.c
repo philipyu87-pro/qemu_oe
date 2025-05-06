@@ -240,6 +240,7 @@ static const char *valid_cpus[] = {
     ARM_CPU_TYPE_NAME("Kunpeng-920"),
     ARM_CPU_TYPE_NAME("host"),
     ARM_CPU_TYPE_NAME("max"),
+    ARM_CPU_TYPE_NAME("phytium-v"),
 };
 
 static CPUArchId *virt_find_cpu_slot(MachineState *ms, int vcpuid);

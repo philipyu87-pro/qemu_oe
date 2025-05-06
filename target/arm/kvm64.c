@@ -31,6 +31,7 @@
 #include "cpu-features.h"
 #include "hw/acpi/acpi.h"
 #include "hw/acpi/ghes.h"
+#include "qemu/aarch64-cpuid.h"
 
 static bool have_guest_debug;
 
@@ -650,6 +651,20 @@ int kvm_arch_init_vcpu(CPUState *cs)
     ret = kvm_arm_vcpu_init(cs);
     if (ret) {
         return ret;
+    }
+
+    /*
+     * For Phytium only, we'll modify registers' value like ID_AA64ISAR0_EL1
+     * before the virtual machine used for live-migration is started to ensure
+     * that the virtual machine is successfully migrated between different
+     * models of Phytium servers.
+     * Of course, the above will only happen if the CPU model "phytium-v"
+     * is selected during live migration.
+     */
+    if (is_phytium_cpu()) {
+        ret = modify_arm_vcpu_regs_for_phytium_v(cpu);
+        if (ret < 0)
+            return ret;
     }
 
     if (cpu_isar_feature(aa64_sve, cpu) && !cpu->kvm_sve_finalized) {
