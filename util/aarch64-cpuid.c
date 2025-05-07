@@ -13,7 +13,7 @@
 
 #include <math.h>
 #include "qemu/osdep.h"
-#include "qemu-common.h"
+#include "qemu/help-texts.h"
 #include "qemu/cutils.h"
 #include "qemu/aarch64-cpuid.h"
 

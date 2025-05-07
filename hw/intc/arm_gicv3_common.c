@@ -90,8 +90,8 @@ static int gicv3_post_load(void *opaque, int version_id)
     if (c->post_load) {
         /* load origin value of reg icc_ctrl_el1 when migrate vm */
         for (int ncpu = 0; ncpu < s->num_cpu; ncpu++) {
-            GICv3CPUState *c = &s->cpu[ncpu];
-            c->icc_ctlr_el1[GICV3_NS] = c->icc_ctlr_el1_origin[GICV3_NS];
+            GICv3CPUState *c1 = &s->cpu[ncpu];
+            c1->icc_ctlr_el1[GICV3_NS] = c1->icc_ctlr_el1_origin[GICV3_NS];
         }
         c->post_load(s);
     }
