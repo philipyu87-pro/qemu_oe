@@ -1154,12 +1154,12 @@ void define_debug_regs(ARMCPU *cpu)
      * use AArch32.  Given that bit 15 is RES1, if the value is 0 then
      * the register must not exist for this cpu.
      */
-    if (cpu->isar.dbgdidr != 0) {
+    if (cpu->isar.regs[DBGDIDR] != 0) {
         ARMCPRegInfo dbgdidr = {
             .name = "DBGDIDR", .cp = 14, .crn = 0, .crm = 0,
             .opc1 = 0, .opc2 = 0,
             .access = PL0_R, .accessfn = access_tda,
-            .type = ARM_CP_CONST, .resetvalue = cpu->isar.dbgdidr,
+            .type = ARM_CP_CONST, .resetvalue = cpu->isar.regs[DBGDIDR],
         };
         define_one_arm_cp_reg(cpu, &dbgdidr);
     }
@@ -1174,12 +1174,12 @@ void define_debug_regs(ARMCPU *cpu)
      * These registers exist only if EL1 can use AArch32, but that
      * happens naturally because they are only PL1 accessible anyway.
      */
-    if (extract32(cpu->isar.dbgdidr, 15, 1)) {
+    if (extract32(cpu->isar.regs[DBGDIDR], 15, 1)) {
         ARMCPRegInfo dbgdevid = {
             .name = "DBGDEVID",
             .cp = 14, .opc1 = 0, .crn = 7, .opc2 = 2, .crn = 7,
             .access = PL1_R, .accessfn = access_tda,
-            .type = ARM_CP_CONST, .resetvalue = cpu->isar.dbgdevid,
+            .type = ARM_CP_CONST, .resetvalue = cpu->isar.regs[DBGDEVID],
         };
         define_one_arm_cp_reg(cpu, &dbgdevid);
     }
@@ -1189,7 +1189,7 @@ void define_debug_regs(ARMCPU *cpu)
                 .name = "DBGDEVID1",
                 .cp = 14, .opc1 = 0, .crn = 7, .opc2 = 1, .crn = 7,
                 .access = PL1_R, .accessfn = access_tda,
-                .type = ARM_CP_CONST, .resetvalue = cpu->isar.dbgdevid1,
+                .type = ARM_CP_CONST, .resetvalue = cpu->isar.regs[DBGDEVID1],
             }, {
                 .name = "DBGDEVID2",
                 .cp = 14, .opc1 = 0, .crn = 7, .opc2 = 0, .crn = 7,
