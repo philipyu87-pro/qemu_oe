@@ -104,33 +104,9 @@ void sw64_translate_init(void)
 #endif
 }
 
-static bool in_superpage(DisasContext* ctx, int64_t addr)
-{
-    return false;
-}
-
-bool use_exit_tb(DisasContext* ctx)
-{
-    return ((tb_cflags(ctx->base.tb) & 1) ||
-            ctx->base.singlestep_enabled || 1);
-}
-
 bool use_goto_tb(DisasContext* ctx, uint64_t dest)
 {
-    /* Suppress goto_tb in the case of single-steping and IO.  */
-    if (unlikely(use_exit_tb(ctx))) {
-        return false;
-    }
-    /* If the destination is in the superpage, the page perms can't change.  */
-    if (in_superpage(ctx, dest)) {
-        return true;
-    }
-/* Check for the dest on the same page as the start of the TB.  */
-#ifndef CONFIG_USER_ONLY
-    return ((ctx->base.tb->pc ^ dest) & TARGET_PAGE_MASK) == 0;
-#else
-    return true;
-#endif
+    return translator_use_goto_tb(&ctx->base, dest);
 }
 
 void gen_fold_mzero(TCGCond cond, TCGv dest, TCGv src)
@@ -5083,17 +5059,11 @@ static void sw64_tr_tb_stop(DisasContextBase* dcbase, CPUState* cpu) {
             tcg_gen_movi_i64(cpu_pc, ctx->base.pc_next);
         /* FALLTHRU */
         case DISAS_PC_UPDATED:
-            if (!use_exit_tb(ctx)) {
-                tcg_gen_lookup_and_goto_ptr();
-                break;
-            }
+            tcg_gen_lookup_and_goto_ptr();
+            break;
         /* FALLTHRU */
         case DISAS_PC_UPDATED_NOCHAIN:
-            if (ctx->base.singlestep_enabled) {
-                cpu_loop_exit(cpu);
-            } else {
-                tcg_gen_exit_tb(NULL, 0);
-            }
+            tcg_gen_exit_tb(NULL, 0);
             break;
         default:
             g_assert_not_reached();
