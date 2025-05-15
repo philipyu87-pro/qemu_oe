@@ -151,6 +151,7 @@ int kvm_arch_get_registers(CPUState *cs)
 
         env->ir[29] = regs->c3_regs.gp;
         env->pc = regs->c3_regs.pc;
+        env->csr[C3_PTBR] = cpu->k_vcb[26];
         if (regs->c3_regs.ps >> 3)
             env->ir[30] = cpu->k_vcb[3];        //usp
         else
@@ -162,6 +163,8 @@ int kvm_arch_get_registers(CPUState *cs)
         }
         env->ir[30] = cpu->k_vcb[44];
         env->pc = regs->c4_regs.pc;
+        env->csr[C4_PTBR_USR] = cpu->k_vcb[27];
+        env->csr[C4_PTBR_SYS] = cpu->k_vcb[28];
     }
     return 0;
 }

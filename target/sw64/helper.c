@@ -23,6 +23,7 @@
 #include "exec/helper-proto.h"
 #include "hw/core/cpu.h"
 #include "exec/memattrs.h"
+#include "sysemu/kvm.h"
 
 #ifndef CONFIG_USER_ONLY
 static target_ulong ldq_phys_clear(CPUState *cs, target_ulong phys)
@@ -31,7 +32,7 @@ static target_ulong ldq_phys_clear(CPUState *cs, target_ulong phys)
 }
 
 static int get_sw64_physical_address(CPUSW64State *env, target_ulong addr,
-                                int prot_need, int mmu_idx, target_ulong *pphys,
+                                int prot_need, target_ulong *pphys,
                                 int *pprot, target_ulong *page_size)
 {
     CPUState *cs = CPU(sw64_env_get_cpu(env));
@@ -188,7 +189,7 @@ bool sw64_cpu_tlb_fill(CPUState *cs, vaddr address, int size,
     }
 
 do_pgmiss:
-    fail = get_sw64_physical_address(env, address, 1 << access_type, mmu_idx,
+    fail = get_sw64_physical_address(env, address, 1 << access_type,
                                      &phys, &prot, &page_size);
     if (unlikely(fail >= 0)) {
         if (probe) {
@@ -218,16 +219,20 @@ hwaddr sw64_cpu_get_phys_page_debug(CPUState *cs, vaddr addr)
     target_ulong phys;
     target_ulong page_size = TARGET_PAGE_SIZE;
     int prot, fail;
-    int mmu_index = cpu_mmu_index(env, 0);
-    if (mmu_index == MMU_PHYS_IDX) {
-        phys = addr;
-        prot = PAGE_READ | PAGE_WRITE | PAGE_EXEC;
-        fail = -1;
-        if ((addr >> 52) & 1) goto do_pgmiss;
-        goto done;
+
+    if (!kvm_enabled()) {
+        if (cpu_mmu_index(env, 0) == MMU_PHYS_IDX) {
+            if ((addr >> 52) & 1) {
+                goto do_pgmiss;
+            }
+            phys = addr;
+            prot = PAGE_READ | PAGE_WRITE | PAGE_EXEC;
+            fail = -1;
+            goto done;
+        }
     }
 do_pgmiss:
-    fail = get_sw64_physical_address(&cpu->env, addr, 1, mmu_index,
+    fail = get_sw64_physical_address(&cpu->env, addr, 1,
                                      &phys, &prot, &page_size);
 done:
     return (fail >= 0 ? -1 : phys);
