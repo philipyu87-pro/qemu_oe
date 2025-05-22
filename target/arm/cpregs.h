@@ -1006,6 +1006,9 @@ void modify_arm_cp_regs_with_len(ARMCPRegInfo *regs, size_t regs_len,
                                  const ARMCPRegUserSpaceInfo *mods,
                                  size_t mods_len);
 
+int modify_arm_vcpu_regs_for_phytium_v(ARMCPU *cpu);
+bool check_compatibility_for_phytium(ARMCPU *cpu);
+
 #define modify_arm_cp_regs(REGS, MODS)                                  \
     do {                                                                \
         QEMU_BUILD_BUG_ON(ARRAY_SIZE(REGS) == 0);                       \
