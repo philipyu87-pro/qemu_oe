@@ -24,6 +24,7 @@
 #include "hw/core/cpu.h"
 #include "exec/memattrs.h"
 #include "sysemu/kvm.h"
+#include "qemu/log.h"
 
 #ifndef CONFIG_USER_ONLY
 static target_ulong ldq_phys_clear(CPUState *cs, target_ulong phys)
@@ -162,6 +163,13 @@ do_pgmiss:
 exit:
     *pphys = phys;
     *pprot = prot;
+    qemu_log_mask(CPU_LOG_MMU, "lookup for %s at 0x%lx -> %s (prot %c%c%c)\n",
+                  prot_need & PAGE_READ  ? "reading" : (prot_need &
+                  PAGE_WRITE ? "writing" : "execute"),
+                  addr, ret >= 0 ? "Miss" : "Hit",
+                  prot & PAGE_READ ? 'r' : '-',
+                  prot & PAGE_WRITE ? 'w' : '-',
+                  prot & PAGE_EXEC ? 'x' : '-');
     return ret;
 }
 
@@ -248,6 +256,29 @@ done:
 #define START_SYS_CALL_ADDR(func) \
     (b1(func) << 14) | (b0(func) << 13) | ((func & 0x3F) << 7)
 
+static const char *enum_int_name[] = {
+    [EXCP_NONE] = "EXCP_NONE",
+    [EXCP_HALT] = "EXCP_HALT",
+    [EXCP_II0] = "EXCP_II0",
+    [EXCP_IINM] = "EXCP_IINM",
+    [EXCP_OPCDEC] = "EXCP_OPCDEC",
+    [EXCP_CALL_SYS] = "EXCP_CALL_SYS",
+    [EXCP_ARITH] = "EXCP_ARITH",
+    [EXCP_UNALIGN] = "EXCP_UNALIGN",
+#ifdef SOFTMMU
+    [EXCP_MMFAULT] = "EXCP_MMFAULT",
+#else
+    [EXCP_DTBD] = "EXCP_DTBD",
+    [EXCP_DTBS_U] = "EXCP_DTBS_U",
+    [EXCP_DTBS_K] = "EXCP_DTBS_K",
+    [EXCP_ITB_U] = "EXCP_ITB_U",
+    [EXCP_ITB_K] = "EXCP_ITB_K",
+#endif
+    [EXCP_CLK_INTERRUPT] = "EXCP_CLK_INTERRUPT",
+    [EXCP_DEV_INTERRUPT] = "EXCP_DEV_INTERRUPT",
+    [EXCP_SLAVE] = "EXCP_SLAVE",
+};
+
 void sw64_cpu_do_interrupt(CPUState *cs)
 {
     int i = cs->exception_index;
@@ -255,6 +286,10 @@ void sw64_cpu_do_interrupt(CPUState *cs)
     cs->exception_index = -1;
     SW64CPU *cpu = SW64_CPU(cs);
     CPUSW64State *env = &cpu->env;
+
+    qemu_log_mask(CPU_LOG_INT, "Interrupt type: %s at PC: 0x%lx ",
+                  enum_int_name[i], env->pc);
+
     switch (i) {
     case EXCP_OPCDEC:
         cpu_abort(cs, "ILLEGAL INSN");
@@ -298,6 +333,7 @@ void sw64_cpu_do_interrupt(CPUState *cs)
         break;
         }
     env->pc = env->hm_entry + i;
+    qemu_log_mask(CPU_LOG_INT, "entry PC: 0x%lx\n", env->pc);
     env->flags = ENV_FLAG_HM_MODE;
 }
 
