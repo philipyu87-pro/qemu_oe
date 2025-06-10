@@ -1113,7 +1113,7 @@ static void gen_qemu_ldwe(int t0, TCGv t1, int memidx)
 {
     TCGv tmp = tcg_temp_new();
 
-    tcg_gen_qemu_ld_i64(tmp, t1, memidx, MO_ALIGN_4 | MO_LEUL);
+    tcg_gen_qemu_ld_i64(tmp, t1, memidx, MO_LEUL);
     tcg_gen_shli_i64(cpu_fr[t0], tmp, 32);
     tcg_gen_or_i64(cpu_fr[t0], cpu_fr[t0], tmp);
     tcg_gen_mov_i64(cpu_fr[t0 + 32], cpu_fr[t0]);
@@ -1127,7 +1127,7 @@ static void gen_qemu_vlds(int t0, TCGv t1, int memidx)
     int i;
     TCGv_i32 tmp32 = tcg_temp_new_i32();
 
-    tcg_gen_qemu_ld_i32(tmp32, t1, memidx, MO_ALIGN_4 | MO_LEUL);
+    tcg_gen_qemu_ld_i32(tmp32, t1, memidx, MO_LEUL);
     gen_helper_memory_to_s(cpu_fr[t0], tmp32);
     tcg_gen_addi_i64(t1, t1, 4);
 
@@ -1143,7 +1143,7 @@ static void gen_qemu_ldse(int t0, TCGv t1, int memidx)
 {
     TCGv_i32 tmp32 = tcg_temp_new_i32();
 
-    tcg_gen_qemu_ld_i32(tmp32, t1, memidx, MO_ALIGN_4 | MO_LEUL);
+    tcg_gen_qemu_ld_i32(tmp32, t1, memidx, MO_LEUL);
     gen_helper_memory_to_s(cpu_fr[t0], tmp32);
     tcg_gen_mov_i64(cpu_fr[t0 + 32], cpu_fr[t0]);
     tcg_gen_mov_i64(cpu_fr[t0 + 64], cpu_fr[t0]);
@@ -1153,7 +1153,7 @@ static void gen_qemu_ldse(int t0, TCGv t1, int memidx)
 
 static void gen_qemu_ldde(int t0, TCGv t1, int memidx)
 {
-    tcg_gen_qemu_ld_i64(cpu_fr[t0], t1, memidx, MO_ALIGN_4 | MO_TEUQ);
+    tcg_gen_qemu_ld_i64(cpu_fr[t0], t1, memidx, MO_TEUQ);
     tcg_gen_mov_i64(cpu_fr[t0 + 32], cpu_fr[t0]);
     tcg_gen_mov_i64(cpu_fr[t0 + 64], cpu_fr[t0]);
     tcg_gen_mov_i64(cpu_fr[t0 + 96], cpu_fr[t0]);
@@ -1161,7 +1161,7 @@ static void gen_qemu_ldde(int t0, TCGv t1, int memidx)
 
 static void gen_qemu_vldd(int t0, TCGv t1, int memidx)
 {
-    tcg_gen_qemu_ld_i64(cpu_fr[t0], t1, memidx, MO_ALIGN_4 | MO_TEUQ);
+    tcg_gen_qemu_ld_i64(cpu_fr[t0], t1, memidx, MO_TEUQ);
     tcg_gen_addi_i64(t1, t1, 8);
     tcg_gen_qemu_ld_i64(cpu_fr[t0 + 32], t1, memidx, MO_TEUQ);
     tcg_gen_addi_i64(t1, t1, 8);
@@ -1176,7 +1176,7 @@ static void gen_qemu_vsts(int t0, TCGv t1, int memidx)
     TCGv_i32 tmp = tcg_temp_new_i32();
 
     gen_helper_s_to_memory(tmp, cpu_fr[t0]);
-    tcg_gen_qemu_st_i32(tmp, t1, memidx, MO_ALIGN_4 | MO_LEUL);
+    tcg_gen_qemu_st_i32(tmp, t1, memidx, MO_LEUL);
     tcg_gen_addi_i64(t1, t1, 4);
     for (i = 1; i < 4; i++) {
         gen_helper_s_to_memory(tmp, cpu_fr[t0 + 32 * i]);
@@ -1187,7 +1187,7 @@ static void gen_qemu_vsts(int t0, TCGv t1, int memidx)
 
 static void gen_qemu_vstd(int t0, TCGv t1, int memidx)
 {
-    tcg_gen_qemu_st_i64(cpu_fr[t0], t1, memidx, MO_ALIGN_4 | MO_TEUQ);
+    tcg_gen_qemu_st_i64(cpu_fr[t0], t1, memidx, MO_TEUQ);
     tcg_gen_addi_i64(t1, t1, 8);
     tcg_gen_qemu_st_i64(cpu_fr[t0 + 32], t1, memidx, MO_TEUQ);
     tcg_gen_addi_i64(t1, t1, 8);
