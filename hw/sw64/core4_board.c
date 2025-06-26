@@ -20,6 +20,7 @@
 #include "qemu/datadir.h"
 #include "hw/sw64/gpio.h"
 #include "sysemu/runstate.h"
+#include "qemu/units.h"
 
 #define CORE4_MAX_CPUS_MASK             0x3ff
 #define CORE4_CORES_SHIFT               10
@@ -29,6 +30,8 @@
 
 #define DOMAIN_ID_SHIFT                 12
 #define CORE_ID_SHIFT                   0
+
+#define MEM_START_INIT                  0x910000
 
 static unsigned long coreonlines[4];
 
@@ -329,7 +332,8 @@ out:
 
 static void core4_add_memory_node(MachineState *ms)
 {
-    hwaddr mem_len, mem_start;
+    hwaddr mem_len;
+    hwaddr mem_start = MEM_START_INIT;
     int nb_numa_nodes = ms->numa_state->num_nodes;
     int i, rc;
 
@@ -340,8 +344,12 @@ static void core4_add_memory_node(MachineState *ms)
                 continue;
             }
 
-            if (!i) {
-                mem_start = 0x910000;
+            if (mem_start == MEM_START_INIT) {
+                if (mem_len <= mem_start) {
+                    printf("NUMA node 0 memory size must be greater than %ld MB!\n",
+                               mem_start / MiB);
+                    exit(1);
+                }
                 mem_len -= mem_start;
             }
 
