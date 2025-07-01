@@ -18,6 +18,7 @@
 #include "hw/virtio/vhost.h"
 #include "hw/virtio/vhost-vdpa.h"
 #include "qom/object.h"
+#include "sysemu/iommufd.h"
 
 
 #define TYPE_VHOST_VDPA_DEVICE "vhost-vdpa-device"
@@ -37,7 +38,13 @@ struct VhostVdpaDevice {
     int config_size;
     uint16_t queue_size;
     bool started;
+    bool suspended;
     int (*post_init)(VhostVdpaDevice *v, Error **errp);
+    VMChangeStateEntry *vmstate;
+    Notifier migration_state;
+    IOMMUFDBackend *iommufd;
+    uint32_t iommufd_devid;
+    QLIST_ENTRY(VhostVdpaDevice) next;
 };
 
 #endif

@@ -1,1 +1,4 @@
 source tpm/Kconfig
+
+config IOMMUFD
+    bool

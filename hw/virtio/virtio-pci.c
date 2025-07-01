@@ -49,6 +49,90 @@
  * configuration space */
 #define VIRTIO_PCI_CONFIG_SIZE(dev)     VIRTIO_PCI_CONFIG_OFF(msix_enabled(dev))
 
+static KVMRouteChange virtio_pci_route_change;
+
+static int kvm_virtio_pci_irqfd_use(VirtIOPCIProxy *proxy,
+                                    EventNotifier *n,
+                                    unsigned int vector);
+
+static inline void virtio_pci_begin_route_changes(VirtIODevice *vdev)
+{
+    if (!vdev->defer_kvm_irq_routing) {
+        virtio_pci_route_change = kvm_irqchip_begin_route_changes(kvm_state);
+    }
+}
+
+static inline void virtio_pci_commit_route_changes(VirtIODevice *vdev)
+{
+    if (!vdev->defer_kvm_irq_routing) {
+        kvm_irqchip_commit_route_changes(&virtio_pci_route_change);
+    }
+}
+
+static void virtio_pci_prepare_kvm_msi_virq_batch(VirtIOPCIProxy *proxy)
+{
+    VirtIODevice *vdev = virtio_bus_get_device(&proxy->bus);
+
+    if (vdev->defer_kvm_irq_routing) {
+        qemu_log("invaild defer kvm irq routing state: %d\n", vdev->defer_kvm_irq_routing);
+        return;
+    }
+    virtio_pci_route_change = kvm_irqchip_begin_route_changes(kvm_state);
+    vdev->defer_kvm_irq_routing = true;
+}
+
+static void virtio_pci_commit_kvm_msi_virq_batch(VirtIOPCIProxy *proxy)
+{
+    VirtIODevice *vdev = virtio_bus_get_device(&proxy->bus);
+    VirtioDeviceClass *k = VIRTIO_DEVICE_GET_CLASS(vdev);
+    EventNotifier *n;
+    VirtQueue *vq;
+    int vector, index, ret;
+
+    if (!vdev->defer_kvm_irq_routing) {
+        qemu_log("invaild defer kvm irq routing state: %d\n", vdev->defer_kvm_irq_routing);
+        return;
+    }
+    vdev->defer_kvm_irq_routing = false;
+    kvm_irqchip_commit_route_changes(&virtio_pci_route_change);
+
+    if (vdev->use_guest_notifier_mask && k->guest_notifier_mask) {
+        return;
+    }
+
+    for (vector = 0; vector < proxy->pci_dev.msix_entries_nr; vector++) {
+        if (msix_is_masked(&proxy->pci_dev, vector)) {
+            continue;
+        }
+
+        if (vector == vdev->config_vector) {
+            n = virtio_config_get_guest_notifier(vdev);
+            ret = kvm_virtio_pci_irqfd_use(proxy, n, vector);
+            if (ret) {
+                qemu_log("config irqfd use failed: %d\n", ret);
+            }
+            continue;
+        }
+
+        vq = virtio_vector_first_queue(vdev, vector);
+
+        while (vq) {
+            index = virtio_get_queue_index(vq);
+            if (!virtio_queue_get_num(vdev, index)) {
+                break;
+            }
+            if (index < proxy->nvqs_with_notifiers) {
+                n = virtio_queue_get_guest_notifier(vq);
+                ret = kvm_virtio_pci_irqfd_use(proxy, n, vector);
+                if (ret < 0) {
+                    qemu_log("Error: irqfd use failed: %d\n", ret);
+                }
+            }
+            vq = virtio_vector_next_queue(vq);
+        }
+    }
+}
+
 static void virtio_pci_bus_new(VirtioBusState *bus, size_t bus_size,
                                VirtIOPCIProxy *dev);
 static void virtio_pci_reset(DeviceState *qdev);
@@ -815,12 +899,10 @@ static int kvm_virtio_pci_vq_vector_use(VirtIOPCIProxy *proxy,
     int ret;
 
     if (irqfd->users == 0) {
-        KVMRouteChange c = kvm_irqchip_begin_route_changes(kvm_state);
-        ret = kvm_irqchip_add_msi_route(&c, vector, &proxy->pci_dev);
+        ret = kvm_irqchip_add_msi_route(&virtio_pci_route_change, vector, &proxy->pci_dev);
         if (ret < 0) {
             return ret;
         }
-        kvm_irqchip_commit_route_changes(&c);
         irqfd->virq = ret;
     }
     irqfd->users++;
@@ -859,6 +941,9 @@ static int virtio_pci_get_notifier(VirtIOPCIProxy *proxy, int queue_no,
 {
     VirtIODevice *vdev = virtio_bus_get_device(&proxy->bus);
     VirtQueue *vq;
+
+    if (!proxy->vector_irqfd && vdev->status & VIRTIO_CONFIG_S_DRIVER_OK)
+        return -1;
 
     if (queue_no == VIRTIO_CONFIG_IRQ_IDX) {
         *n = virtio_config_get_guest_notifier(vdev);
@@ -922,18 +1007,57 @@ undo:
     }
     return ret;
 }
+
+#ifdef __aarch64__
+int __attribute__((weak)) kvm_create_shadow_device(PCIDevice *dev)
+{
+    return 0;
+}
+
+int __attribute__((weak)) kvm_delete_shadow_device(PCIDevice *dev)
+{
+    return 0;
+}
+#endif
+
+#ifdef __aarch64__
+static bool shadow_device_supported(VirtIODevice *vdev)
+{
+    return !strcmp(vdev->name, "virtio-net") ||
+           !strcmp(vdev->name, "virtio-blk") ||
+           !strcmp(vdev->name, "virtio-scsi");
+}
+#endif
+
 static int kvm_virtio_pci_vector_vq_use(VirtIOPCIProxy *proxy, int nvqs)
 {
     int queue_no;
     int ret = 0;
     VirtIODevice *vdev = virtio_bus_get_device(&proxy->bus);
 
+#ifdef __aarch64__
+    if (shadow_device_supported(vdev)) {
+        kvm_create_shadow_device(&proxy->pci_dev);
+    }
+#endif
     for (queue_no = 0; queue_no < nvqs; queue_no++) {
         if (!virtio_queue_get_num(vdev, queue_no)) {
             return -1;
         }
+    }
+
+    virtio_pci_begin_route_changes(vdev);
+    for (queue_no = 0; queue_no < nvqs; queue_no++) {
         ret = kvm_virtio_pci_vector_use_one(proxy, queue_no);
     }
+    virtio_pci_commit_route_changes(vdev);
+
+#ifdef __aarch64__
+    if (shadow_device_supported(vdev) && ret != 0) {
+        kvm_delete_shadow_device(&proxy->pci_dev);
+    }
+#endif
+
     return ret;
 }
 
@@ -976,6 +1100,12 @@ static void kvm_virtio_pci_vector_vq_release(VirtIOPCIProxy *proxy, int nvqs)
         }
         kvm_virtio_pci_vector_release_one(proxy, queue_no);
     }
+
+#ifdef __aarch64__
+    if (shadow_device_supported(vdev)) {
+        kvm_delete_shadow_device(&proxy->pci_dev);
+    }
+#endif
 }
 
 static void kvm_virtio_pci_vector_config_release(VirtIOPCIProxy *proxy)
@@ -997,12 +1127,13 @@ static int virtio_pci_one_vector_unmask(VirtIOPCIProxy *proxy,
     if (proxy->vector_irqfd) {
         irqfd = &proxy->vector_irqfd[vector];
         if (irqfd->msg.data != msg.data || irqfd->msg.address != msg.address) {
-            ret = kvm_irqchip_update_msi_route(kvm_state, irqfd->virq, msg,
+            virtio_pci_begin_route_changes(vdev);
+            ret = kvm_irqchip_update_msi_route(&virtio_pci_route_change, irqfd->virq, msg,
                                                &proxy->pci_dev);
             if (ret < 0) {
                 return ret;
             }
-            kvm_irqchip_commit_routes(kvm_state);
+            virtio_pci_commit_route_changes(vdev);
         }
     }
 
@@ -1017,7 +1148,9 @@ static int virtio_pci_one_vector_unmask(VirtIOPCIProxy *proxy,
             event_notifier_set(n);
         }
     } else {
-        ret = kvm_virtio_pci_irqfd_use(proxy, n, vector);
+        if (!vdev->defer_kvm_irq_routing) {
+            ret = kvm_virtio_pci_irqfd_use(proxy, n, vector);
+        }
     }
     return ret;
 }
@@ -1274,6 +1407,8 @@ static int virtio_pci_set_guest_notifiers(DeviceState *d, int nvqs, bool assign)
     if ((with_irqfd ||
          (vdev->use_guest_notifier_mask && k->guest_notifier_mask)) &&
         assign) {
+
+        virtio_pci_prepare_kvm_msi_virq_batch(proxy);
         if (with_irqfd) {
             proxy->vector_irqfd =
                 g_malloc0(sizeof(*proxy->vector_irqfd) *
@@ -1291,6 +1426,7 @@ static int virtio_pci_set_guest_notifiers(DeviceState *d, int nvqs, bool assign)
         r = msix_set_vector_notifiers(&proxy->pci_dev, virtio_pci_vector_unmask,
                                       virtio_pci_vector_mask,
                                       virtio_pci_vector_poll);
+        virtio_pci_commit_kvm_msi_virq_batch(proxy);
         if (r < 0) {
             goto notifiers_error;
         }
@@ -1422,6 +1558,38 @@ static int virtio_pci_add_mem_cap(VirtIOPCIProxy *proxy,
            cap->cap_len - PCI_CAP_FLAGS);
 
     return offset;
+}
+
+static void virtio_pci_set_vector(VirtIODevice *vdev,
+                                  VirtIOPCIProxy *proxy,
+                                  int queue_no, uint16_t old_vector,
+                                  uint16_t new_vector)
+{
+    bool kvm_irqfd = (vdev->status & VIRTIO_CONFIG_S_DRIVER_OK) &&
+        msix_enabled(&proxy->pci_dev) && kvm_msi_via_irqfd_enabled();
+
+    if (new_vector == old_vector) {
+        return;
+    }
+
+    /*
+     * If the device uses irqfd and the vector changes after DRIVER_OK is
+     * set, we need to release the old vector and set up the new one.
+     * Otherwise just need to set the new vector on the device.
+     */
+    if (kvm_irqfd && old_vector != VIRTIO_NO_VECTOR) {
+        kvm_virtio_pci_vector_release_one(proxy, queue_no);
+    }
+    /* Set the new vector on the device. */
+    if (queue_no == VIRTIO_CONFIG_IRQ_IDX) {
+        vdev->config_vector = new_vector;
+    } else {
+        virtio_queue_set_vector(vdev, queue_no, new_vector);
+    }
+    /* If the new vector changed need to set it up. */
+    if (kvm_irqfd && new_vector != VIRTIO_NO_VECTOR) {
+        kvm_virtio_pci_vector_use_one(proxy, queue_no);
+    }
 }
 
 int virtio_pci_add_shm_cap(VirtIOPCIProxy *proxy,
@@ -1570,7 +1738,8 @@ static void virtio_pci_common_write(void *opaque, hwaddr addr,
         } else {
             val = VIRTIO_NO_VECTOR;
         }
-        vdev->config_vector = val;
+        virtio_pci_set_vector(vdev, proxy, VIRTIO_CONFIG_IRQ_IDX,
+                              vdev->config_vector, val);
         break;
     case VIRTIO_PCI_COMMON_STATUS:
         if (!(val & VIRTIO_CONFIG_S_DRIVER_OK)) {
@@ -1610,7 +1779,7 @@ static void virtio_pci_common_write(void *opaque, hwaddr addr,
         } else {
             val = VIRTIO_NO_VECTOR;
         }
-        virtio_queue_set_vector(vdev, vdev->queue_sel, val);
+        virtio_pci_set_vector(vdev, proxy, vdev->queue_sel, vector, val);
         break;
     case VIRTIO_PCI_COMMON_Q_ENABLE:
         if (val == 1) {
@@ -2082,7 +2251,9 @@ static void virtio_pci_device_unplugged(DeviceState *d)
     VirtIOPCIProxy *proxy = VIRTIO_PCI(d);
     bool modern = virtio_pci_modern(proxy);
     bool modern_pio = proxy->flags & VIRTIO_PCI_FLAG_MODERN_PIO_NOTIFY;
+    VirtIODevice *vdev = virtio_bus_get_device(&proxy->bus);
 
+    qemu_log("unplug device name: %s\n", !vdev ? "NULL" : vdev->name);
     virtio_pci_stop_ioeventfd(proxy);
 
     if (modern) {

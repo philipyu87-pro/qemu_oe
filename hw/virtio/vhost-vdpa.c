@@ -26,13 +26,14 @@
 #include "qemu/main-loop.h"
 #include "trace.h"
 #include "qapi/error.h"
+#include "hw/virtio/vdpa-dev-iommufd.h"
 
 /*
  * Return one past the end of the end of section. Be careful with uint64_t
  * conversions!
  */
-static Int128 vhost_vdpa_section_end(const MemoryRegionSection *section,
-                                     int page_mask)
+Int128 vhost_vdpa_section_end(const MemoryRegionSection *section,
+                              int page_mask)
 {
     Int128 llend = int128_make64(section->offset_within_address_space);
     llend = int128_add(llend, section->size);
@@ -41,10 +42,10 @@ static Int128 vhost_vdpa_section_end(const MemoryRegionSection *section,
     return llend;
 }
 
-static bool vhost_vdpa_listener_skipped_section(MemoryRegionSection *section,
-                                                uint64_t iova_min,
-                                                uint64_t iova_max,
-                                                int page_mask)
+bool vhost_vdpa_listener_skipped_section(MemoryRegionSection *section,
+                                         uint64_t iova_min,
+                                         uint64_t iova_max,
+                                         int page_mask)
 {
     Int128 llend;
 
@@ -597,21 +598,6 @@ static int vhost_vdpa_init(struct vhost_dev *dev, void *opaque, Error **errp)
     }
 
     /*
-     * If dev->shadow_vqs_enabled at initialization that means the device has
-     * been started with x-svq=on, so don't block migration
-     */
-    if (dev->migration_blocker == NULL && !v->shadow_vqs_enabled) {
-        /* We don't have dev->features yet */
-        uint64_t features;
-        ret = vhost_vdpa_get_dev_features(dev, &features);
-        if (unlikely(ret)) {
-            error_setg_errno(errp, -ret, "Could not get device features");
-            return ret;
-        }
-        vhost_svq_valid_features(features, &dev->migration_blocker);
-    }
-
-    /*
      * Similar to VFIO, we end up pinning all guest memory and have to
      * disable discarding of RAM.
      */
@@ -829,10 +815,11 @@ static int vhost_vdpa_set_features(struct vhost_dev *dev,
 static int vhost_vdpa_set_backend_cap(struct vhost_dev *dev)
 {
     uint64_t features;
-    uint64_t f = 0x1ULL << VHOST_BACKEND_F_IOTLB_MSG_V2 |
-        0x1ULL << VHOST_BACKEND_F_IOTLB_BATCH |
-        0x1ULL << VHOST_BACKEND_F_IOTLB_ASID |
-        0x1ULL << VHOST_BACKEND_F_SUSPEND;
+    uint64_t f = BIT_ULL(VHOST_BACKEND_F_IOTLB_MSG_V2) |
+                 BIT_ULL(VHOST_BACKEND_F_IOTLB_BATCH) |
+                 BIT_ULL(VHOST_BACKEND_F_IOTLB_ASID) |
+                 BIT_ULL(VHOST_BACKEND_F_SUSPEND) |
+                 BIT_ULL(VHOST_BACKEND_F_BYTEMAPLOG);
     int r;
 
     if (vhost_vdpa_call(dev, VHOST_GET_BACKEND_FEATURES, &features)) {
@@ -864,13 +851,11 @@ static int vhost_vdpa_get_device_id(struct vhost_dev *dev,
 
 static int vhost_vdpa_reset_device(struct vhost_dev *dev)
 {
-    struct vhost_vdpa *v = dev->opaque;
     int ret;
     uint8_t status = 0;
 
     ret = vhost_vdpa_call(dev, VHOST_VDPA_SET_STATUS, &status);
     trace_vhost_vdpa_reset_device(dev);
-    v->suspended = false;
     return ret;
 }
 
@@ -882,17 +867,44 @@ static int vhost_vdpa_get_vq_index(struct vhost_dev *dev, int idx)
     return idx;
 }
 
-int vhost_vdpa_set_vring_ready(struct vhost_vdpa *v, unsigned idx)
+static int vhost_vdpa_set_vring_enable_one(struct vhost_vdpa *v, unsigned idx,
+                                           int enable)
 {
     struct vhost_dev *dev = v->dev;
     struct vhost_vring_state state = {
         .index = idx,
-        .num = 1,
+        .num = enable,
     };
+    hwaddr addr = virtio_queue_get_desc_addr(dev->vdev, idx);
+    if (addr == 0) {
+        return 0;
+    }
+
     int r = vhost_vdpa_call(dev, VHOST_VDPA_SET_VRING_ENABLE, &state);
 
-    trace_vhost_vdpa_set_vring_ready(dev, idx, r);
+    trace_vhost_vdpa_set_vring_enable_one(dev, idx, enable, r);
     return r;
+}
+
+static int vhost_vdpa_set_vring_enable(struct vhost_dev *dev, int enable)
+{
+    struct vhost_vdpa *v = dev->opaque;
+    unsigned int i;
+    int ret;
+
+    for (i = 0; i < dev->nvqs; ++i) {
+        ret = vhost_vdpa_set_vring_enable_one(v, i, enable);
+        if (ret < 0) {
+            return ret;
+        }
+    }
+
+    return 0;
+}
+
+int vhost_vdpa_set_vring_ready(struct vhost_vdpa *v, unsigned idx)
+{
+    return vhost_vdpa_set_vring_enable_one(v, idx, 1);
 }
 
 static int vhost_vdpa_set_config_call(struct vhost_dev *dev,
@@ -1268,29 +1280,6 @@ static void vhost_vdpa_svqs_stop(struct vhost_dev *dev)
     }
 }
 
-static void vhost_vdpa_suspend(struct vhost_dev *dev)
-{
-    struct vhost_vdpa *v = dev->opaque;
-    int r;
-
-    if (!vhost_vdpa_first_dev(dev)) {
-        return;
-    }
-
-    if (dev->backend_cap & BIT_ULL(VHOST_BACKEND_F_SUSPEND)) {
-        trace_vhost_vdpa_suspend(dev);
-        r = ioctl(v->device_fd, VHOST_VDPA_SUSPEND);
-        if (unlikely(r)) {
-            error_report("Cannot suspend: %s(%d)", g_strerror(errno), errno);
-        } else {
-            v->suspended = true;
-            return;
-        }
-    }
-
-    vhost_vdpa_reset_device(dev);
-}
-
 static int vhost_vdpa_dev_start(struct vhost_dev *dev, bool started)
 {
     struct vhost_vdpa *v = dev->opaque;
@@ -1304,7 +1293,6 @@ static int vhost_vdpa_dev_start(struct vhost_dev *dev, bool started)
             return -1;
         }
     } else {
-        vhost_vdpa_suspend(dev);
         vhost_vdpa_svqs_stop(dev);
         vhost_vdpa_host_notifiers_uninit(dev, dev->nvqs);
     }
@@ -1319,8 +1307,6 @@ static int vhost_vdpa_dev_start(struct vhost_dev *dev, bool started)
                          "IOMMU and try again");
             return -1;
         }
-        memory_listener_register(&v->listener, dev->vdev->dma_as);
-
         return vhost_vdpa_add_status(dev, VIRTIO_CONFIG_S_DRIVER_OK);
     }
 
@@ -1329,8 +1315,6 @@ static int vhost_vdpa_dev_start(struct vhost_dev *dev, bool started)
 
 static void vhost_vdpa_reset_status(struct vhost_dev *dev)
 {
-    struct vhost_vdpa *v = dev->opaque;
-
     if (dev->vq_index + dev->nvqs != dev->vq_index_end) {
         return;
     }
@@ -1338,7 +1322,6 @@ static void vhost_vdpa_reset_status(struct vhost_dev *dev)
     vhost_vdpa_reset_device(dev);
     vhost_vdpa_add_status(dev, VIRTIO_CONFIG_S_ACKNOWLEDGE |
                                VIRTIO_CONFIG_S_DRIVER);
-    memory_listener_unregister(&v->listener);
 }
 
 static int vhost_vdpa_set_log_base(struct vhost_dev *dev, uint64_t base,
@@ -1352,6 +1335,30 @@ static int vhost_vdpa_set_log_base(struct vhost_dev *dev, uint64_t base,
     trace_vhost_vdpa_set_log_base(dev, base, log->size, log->refcnt, log->fd,
                                   log->log);
     return vhost_vdpa_call(dev, VHOST_SET_LOG_BASE, &base);
+}
+
+static int vhost_vdpa_set_log_fd(struct vhost_dev *dev, int fd,
+                                 struct vhost_log *log)
+{
+    struct vhost_vdpa *v = dev->opaque;
+    if (v->shadow_vqs_enabled || !vhost_vdpa_first_dev(dev)) {
+        return 0;
+    }
+
+    return vhost_vdpa_call(dev, VHOST_SET_LOG_FD, &fd);
+}
+
+static int vhost_vdpa_set_log_size(struct vhost_dev *dev, uint64_t size,
+                                   struct vhost_log *log)
+{
+    struct vhost_vdpa *v = dev->opaque;
+    uint64_t logsize = size * sizeof(*(log->log));
+
+    if (v->shadow_vqs_enabled || !vhost_vdpa_first_dev(dev)) {
+        return 0;
+    }
+
+    return vhost_vdpa_call(dev, VHOST_SET_LOG_SIZE, &logsize);
 }
 
 static int vhost_vdpa_set_vring_addr(struct vhost_dev *dev,
@@ -1402,14 +1409,6 @@ static int vhost_vdpa_get_vring_base(struct vhost_dev *dev,
     if (v->shadow_vqs_enabled) {
         ring->num = virtio_queue_get_last_avail_idx(dev->vdev, ring->index);
         return 0;
-    }
-
-    if (!v->suspended) {
-        /*
-         * Cannot trust in value returned by device, let vhost recover used
-         * idx from guest.
-         */
-        return -1;
     }
 
     ret = vhost_vdpa_call(dev, VHOST_GET_VRING_BASE, ring);
@@ -1488,11 +1487,59 @@ static bool  vhost_vdpa_force_iommu(struct vhost_dev *dev)
     return true;
 }
 
+static int vhost_vdpa_suspend_device(struct vhost_dev *dev)
+{
+    int ret;
+
+    vhost_vdpa_svqs_stop(dev);
+    vhost_vdpa_host_notifiers_uninit(dev, dev->nvqs);
+
+    if (dev->vq_index + dev->nvqs != dev->vq_index_end) {
+        return 0;
+    }
+
+    ret = vhost_vdpa_call(dev, VHOST_VDPA_SUSPEND, NULL);
+    return ret;
+}
+
+static int vhost_vdpa_resume_device(struct vhost_dev *dev)
+{
+    struct vhost_vdpa *v = dev->opaque;
+    bool ok;
+
+    vhost_vdpa_host_notifiers_init(dev);
+    ok = vhost_vdpa_svqs_start(dev);
+    if (unlikely(!ok)) {
+        return -1;
+    }
+    for (int i = 0; i < v->dev->nvqs; ++i) {
+        vhost_vdpa_set_vring_ready(v, v->dev->vq_index + i);
+    }
+
+    if (dev->vq_index + dev->nvqs != dev->vq_index_end) {
+        return 0;
+    }
+
+    return vhost_vdpa_call(dev, VHOST_VDPA_RESUME, NULL);
+}
+
+static int vhost_vdpa_log_sync(struct vhost_dev *dev)
+{
+    struct vhost_vdpa *v = dev->opaque;
+    if (v->shadow_vqs_enabled || !vhost_vdpa_first_dev(dev)) {
+        return 0;
+    }
+
+    return vhost_vdpa_call(dev, VHOST_LOG_SYNC, NULL);
+}
+
 const VhostOps vdpa_ops = {
         .backend_type = VHOST_BACKEND_TYPE_VDPA,
         .vhost_backend_init = vhost_vdpa_init,
         .vhost_backend_cleanup = vhost_vdpa_cleanup,
         .vhost_set_log_base = vhost_vdpa_set_log_base,
+        .vhost_set_log_size = vhost_vdpa_set_log_size,
+        .vhost_set_log_fd = vhost_vdpa_set_log_fd,
         .vhost_set_vring_addr = vhost_vdpa_set_vring_addr,
         .vhost_set_vring_num = vhost_vdpa_set_vring_num,
         .vhost_set_vring_base = vhost_vdpa_set_vring_base,
@@ -1508,6 +1555,7 @@ const VhostOps vdpa_ops = {
         .vhost_set_features = vhost_vdpa_set_features,
         .vhost_reset_device = vhost_vdpa_reset_device,
         .vhost_get_vq_index = vhost_vdpa_get_vq_index,
+        .vhost_set_vring_enable = vhost_vdpa_set_vring_enable,
         .vhost_get_config  = vhost_vdpa_get_config,
         .vhost_set_config = vhost_vdpa_set_config,
         .vhost_requires_shm_log = NULL,
@@ -1519,6 +1567,9 @@ const VhostOps vdpa_ops = {
         .vhost_get_device_id = vhost_vdpa_get_device_id,
         .vhost_vq_get_addr = vhost_vdpa_vq_get_addr,
         .vhost_force_iommu = vhost_vdpa_force_iommu,
+        .vhost_log_sync = vhost_vdpa_log_sync,
         .vhost_set_config_call = vhost_vdpa_set_config_call,
         .vhost_reset_status = vhost_vdpa_reset_status,
+        .vhost_dev_suspend = vhost_vdpa_suspend_device,
+        .vhost_dev_resume = vhost_vdpa_resume_device,
 };

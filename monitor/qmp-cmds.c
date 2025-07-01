@@ -23,6 +23,7 @@
 #include "sysemu/runstate.h"
 #include "sysemu/runstate-action.h"
 #include "sysemu/block-backend.h"
+#include "sysemu/kvm.h"
 #include "qapi/error.h"
 #include "qapi/qapi-init-commands.h"
 #include "qapi/qapi-commands-control.h"
@@ -32,6 +33,7 @@
 #include "hw/mem/memory-device.h"
 #include "hw/intc/intc.h"
 #include "hw/rdma/rdma.h"
+#include "qemu/log.h"
 
 NameInfo *qmp_query_name(Error **errp)
 {
@@ -49,6 +51,11 @@ void qmp_quit(Error **errp)
 
 void qmp_stop(Error **errp)
 {
+    if (virtcca_cvm_enabled()) {
+        error_setg(errp, "The stop command is temporarily unsupported in cvm.");
+        return;
+    }
+
     /* if there is a dump in background, we should wait until the dump
      * finished */
     if (qemu_system_dump_in_progress()) {
@@ -110,8 +117,10 @@ void qmp_cont(Error **errp)
     }
 
     if (runstate_check(RUN_STATE_INMIGRATE)) {
+	qemu_log("qmp cont is received in migration\n");
         autostart = 1;
     } else {
+	qemu_log("qmp cont is received and vm is started\n");
         vm_start();
     }
 }

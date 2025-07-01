@@ -1286,10 +1286,12 @@
 #
 # @auto: inherit the error handling policy of the backend (since: 2.7)
 #
+# @retry: retrying IO with errors
+#
 # Since: 1.3
 ##
 { 'enum': 'BlockdevOnError',
-  'data': ['report', 'ignore', 'enospc', 'stop', 'auto'] }
+  'data': ['report', 'ignore', 'enospc', 'stop', 'auto', 'retry'] }
 
 ##
 # @MirrorSyncMode:
@@ -1660,8 +1662,6 @@
 #
 # Takes a synchronous snapshot of a block device.
 #
-# For the arguments, see the documentation of BlockdevSnapshotSync.
-#
 # Returns:
 #     - nothing on success
 #     - If @device is not a valid block device, DeviceNotFound
@@ -1690,8 +1690,6 @@
 # 'overlay'. Additionally, if 'node' is associated with a block
 # device, the block device changes to using 'overlay' as its new
 # active image.
-#
-# For the arguments, see the documentation of BlockdevSnapshot.
 #
 # Features:
 #
@@ -4906,6 +4904,8 @@
 #
 # @extent-size-hint: Extent size hint to add to the image file; 0 for
 #     not adding an extent size hint (default: 1 MB, since 5.1)
+# @cache: Cache mode used to write the output disk image
+# @buffersize: Buffer size for creating image
 #
 # Since: 2.12
 ##
@@ -4914,7 +4914,9 @@
             'size':                 'size',
             '*preallocation':       'PreallocMode',
             '*nocow':               'bool',
-            '*extent-size-hint':    'size'} }
+            '*extent-size-hint':    'size',
+            '*cache':               'str',
+            '*buffersize':          'size'} }
 
 ##
 # @BlockdevCreateOptionsGluster:
@@ -5476,10 +5478,12 @@
 #
 # @stop: error caused VM to be stopped
 #
+# @retry: retry IO with errors
+#
 # Since: 2.1
 ##
 { 'enum': 'BlockErrorAction',
-  'data': [ 'ignore', 'report', 'stop' ] }
+  'data': [ 'ignore', 'report', 'stop', 'retry' ] }
 
 ##
 # @BLOCK_IMAGE_CORRUPTED:
@@ -6028,9 +6032,6 @@
 # format of the image used supports it.  If the name is an empty
 # string, or a snapshot with name already exists, the operation will
 # fail.
-#
-# For the arguments, see the documentation of
-# BlockdevSnapshotInternal.
 #
 # Returns:
 #     - nothing on success

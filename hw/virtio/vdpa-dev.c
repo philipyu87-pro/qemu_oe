@@ -28,6 +28,11 @@
 #include "hw/virtio/vdpa-dev.h"
 #include "sysemu/sysemu.h"
 #include "sysemu/runstate.h"
+#include "hw/virtio/vdpa-dev-mig.h"
+#include "migration/migration.h"
+#include "exec/address-spaces.h"
+#include "standard-headers/linux/virtio_ids.h"
+#include "hw/virtio/vdpa-dev-iommufd.h"
 
 static void
 vhost_vdpa_device_dummy_handle_output(VirtIODevice *vdev, VirtQueue *vq)
@@ -106,6 +111,7 @@ static void vhost_vdpa_device_realize(DeviceState *dev, Error **errp)
     v->dev.vq_index = 0;
     v->dev.vq_index_end = v->dev.nvqs;
     v->dev.backend_features = 0;
+    v->dev.has_container = false;
     v->started = false;
 
     ret = vhost_vdpa_get_iova_range(v->vhostfd, &iova_range);
@@ -123,6 +129,17 @@ static void vhost_vdpa_device_realize(DeviceState *dev, Error **errp)
         goto free_vqs;
     }
 
+    /* If the vdpa device is associated with an iommufd, attach device to container */
+    if (v->iommufd) {
+        ret = vhost_vdpa_attach_container(v);
+        if (ret < 0) {
+            error_setg(errp, "vhost vdpa device attach container failed: %s",
+                       strerror(-ret));
+            goto free_vqs;
+        }
+    } else {
+        memory_listener_register(&v->vdpa.listener, &address_space_memory);
+    }
     v->config_size = vhost_vdpa_device_get_u32(v->vhostfd,
                                                VHOST_VDPA_GET_CONFIG_SIZE,
                                                errp);
@@ -154,12 +171,18 @@ static void vhost_vdpa_device_realize(DeviceState *dev, Error **errp)
                                         vhost_vdpa_device_dummy_handle_output);
     }
 
+    vdpa_migration_register(v);
+
     return;
 
 free_config:
     g_free(v->config);
 vhost_cleanup:
+    memory_listener_unregister(&v->vdpa.listener);
     vhost_dev_cleanup(&v->dev);
+    if (v->iommufd) {
+        vhost_vdpa_detach_container(v);
+    }
 free_vqs:
     g_free(vqs);
 out:
@@ -173,6 +196,7 @@ static void vhost_vdpa_device_unrealize(DeviceState *dev)
     VhostVdpaDevice *s = VHOST_VDPA_DEVICE(vdev);
     int i;
 
+    vdpa_migration_unregister(s);
     virtio_set_status(vdev, 0);
 
     for (i = 0; i < s->num_queues; i++) {
@@ -183,7 +207,11 @@ static void vhost_vdpa_device_unrealize(DeviceState *dev)
 
     g_free(s->config);
     g_free(s->dev.vqs);
+    memory_listener_unregister(&s->vdpa.listener);
     vhost_dev_cleanup(&s->dev);
+    if (s->iommufd) {
+        vhost_vdpa_detach_container(s);
+    }
     qemu_close(s->vhostfd);
     s->vhostfd = -1;
 }
@@ -192,7 +220,23 @@ static void
 vhost_vdpa_device_get_config(VirtIODevice *vdev, uint8_t *config)
 {
     VhostVdpaDevice *s = VHOST_VDPA_DEVICE(vdev);
+    uint8_t *new_config;
+    int ret;
 
+    if (s->vdev_id != VIRTIO_ID_BLOCK) {
+        goto out;
+    }
+
+    new_config = g_malloc0(s->config_size);
+    ret = vhost_dev_get_config(&s->dev, new_config, s->config_size, NULL);
+    if (ret < 0) {
+        error_report("vhost-vdpa-device: get config failed(%d)\n", ret);
+        goto free;
+    }
+    memcpy(s->config, new_config, s->config_size);
+free:
+    g_free(new_config);
+out:
     memcpy(config, s->config, s->config_size);
 }
 
@@ -250,13 +294,10 @@ static int vhost_vdpa_device_start(VirtIODevice *vdev, Error **errp)
 
     s->dev.acked_features = vdev->guest_features;
 
-    ret = vhost_dev_start(&s->dev, vdev, false);
+    ret = vhost_dev_start(&s->dev, vdev, true);
     if (ret < 0) {
         error_setg_errno(errp, -ret, "Error starting vhost");
         goto err_guest_notifiers;
-    }
-    for (i = 0; i < s->dev.nvqs; ++i) {
-        vhost_vdpa_set_vring_ready(&s->vdpa, i);
     }
     s->started = true;
 
@@ -316,7 +357,7 @@ static void vhost_vdpa_device_set_status(VirtIODevice *vdev, uint8_t status)
         should_start = false;
     }
 
-    if (s->started == should_start) {
+    if (s->started == should_start || s->suspended) {
         return;
     }
 
@@ -333,12 +374,13 @@ static void vhost_vdpa_device_set_status(VirtIODevice *vdev, uint8_t status)
 static Property vhost_vdpa_device_properties[] = {
     DEFINE_PROP_STRING("vhostdev", VhostVdpaDevice, vhostdev),
     DEFINE_PROP_UINT16("queue-size", VhostVdpaDevice, queue_size, 0),
+    DEFINE_PROP_LINK("iommufd", VhostVdpaDevice, iommufd, TYPE_IOMMUFD_BACKEND, IOMMUFDBackend *),
     DEFINE_PROP_END_OF_LIST(),
 };
 
 static const VMStateDescription vmstate_vhost_vdpa_device = {
     .name = "vhost-vdpa-device",
-    .unmigratable = 1,
+    .unmigratable = 0,
     .minimum_version_id = 1,
     .version_id = 1,
     .fields = (VMStateField[]) {

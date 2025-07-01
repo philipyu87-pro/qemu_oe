@@ -43,6 +43,7 @@ typedef unsigned long vhost_log_chunk_t;
 #define VHOST_LOG_PAGE 0x1000
 #define VHOST_LOG_BITS (8 * sizeof(vhost_log_chunk_t))
 #define VHOST_LOG_CHUNK (VHOST_LOG_PAGE * VHOST_LOG_BITS)
+#define VHOST_LOG_CHUNK_BYTES (VHOST_LOG_PAGE * sizeof(vhost_log_chunk_t))
 #define VHOST_INVALID_FEATURE_BIT   (0xff)
 #define VHOST_QUEUE_NUM_CONFIG_INR 0
 
@@ -132,6 +133,7 @@ struct vhost_dev {
     QLIST_HEAD(, vhost_iommu) iommu_list;
     IOMMUNotifier n;
     const VhostDevConfigOps *config_ops;
+    bool has_container;
 };
 
 extern const VhostOps kernel_ops;
@@ -204,6 +206,14 @@ static inline bool vhost_dev_is_started(struct vhost_dev *hdev)
 {
     return hdev->started;
 }
+
+/**
+ * vhost_bytemap_log_support() - check if the vhost device supports dirty bytemap
+ * @dev: common vhost_dev structure
+ *
+ * Return: true if the vhost device supports dirty bytemap, false otherwise.
+ */
+bool vhost_bytemap_log_support(struct vhost_dev *dev);
 
 /**
  * vhost_dev_start() - start the vhost device
@@ -340,7 +350,14 @@ int vhost_dev_set_inflight(struct vhost_dev *dev,
                            struct vhost_inflight *inflight);
 int vhost_dev_get_inflight(struct vhost_dev *dev, uint16_t queue_size,
                            struct vhost_inflight *inflight);
+bool used_memslots_is_exceeded(void);
 bool vhost_dev_has_iommu(struct vhost_dev *dev);
+int vhost_sync_dirty_bitmap(struct vhost_dev *dev,
+                            MemoryRegionSection *section,
+                            hwaddr first,
+                            hwaddr last);
+int vhost_sync_dirty_bytemap(struct vhost_dev *dev,
+                             MemoryRegionSection *section);
 
 #ifdef CONFIG_VHOST
 int vhost_reset_device(struct vhost_dev *hdev);
@@ -463,5 +480,8 @@ int vhost_save_backend_state(struct vhost_dev *dev, QEMUFile *f, Error **errp);
  * Returns 0 on success, and -errno otherwise.
  */
 int vhost_load_backend_state(struct vhost_dev *dev, QEMUFile *f, Error **errp);
+
+int vhost_dev_resume(struct vhost_dev *hdev, VirtIODevice *vdev, bool vrings);
+int vhost_dev_suspend(struct vhost_dev *hdev, VirtIODevice *vdev, bool vrings);
 
 #endif
