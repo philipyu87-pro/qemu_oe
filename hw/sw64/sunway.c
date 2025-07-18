@@ -36,7 +36,6 @@
 
 #define SW_PIN_TO_IRQ 16
 #define SW_FDT_BASE 0x2d00000ULL
-#define SW_BIOS_BASE 0x2f00000ULL
 #define SW_INITRD_BASE 0x3000000UL
 
 static uint64_t base_rtc;
@@ -298,14 +297,14 @@ void sw64_set_ram_size(ram_addr_t ram_size)
     return;
 }
 
-void sw64_clear_uefi_bios(void)
+void sw64_clear_uefi_bios(uint64_t bios_base)
 {
     unsigned long uefi_bios[1] = {0};
 
     /* Clear the first 8 bytes of UEFI BIOS to ensure the correctness
      * of reset process.
      * */
-    rom_add_blob_fixed("uefi_bios", uefi_bios, 0x8, SW_BIOS_BASE);
+    rom_add_blob_fixed("uefi_bios", uefi_bios, 0x8, bios_base);
 
     return;
 }
@@ -347,7 +346,7 @@ void sw64_load_hmcode(const char *hmcode_filename, uint64_t *hmcode_entry)
     return;
 }
 
-void sw64_find_and_load_bios(const char *bios_name)
+void sw64_find_and_load_bios(const char *bios_name, uint64_t bios_base)
 {
     char *uefi_filename;
     long size;
@@ -358,7 +357,7 @@ void sw64_find_and_load_bios(const char *bios_name)
         exit(1);
     }
 
-    size = load_image_targphys(uefi_filename, SW_BIOS_BASE, -1);
+    size = load_image_targphys(uefi_filename, bios_base, -1);
     if (size < 0) {
         error_report("could not load virtual bios: '%s'", uefi_filename);
         exit(1);
@@ -423,11 +422,11 @@ void sw64_flash_map(CORE4MachineState *c4ms)
             exit(1);
         }
 
-        sw64_flash_map1(c4ms->flash[i], SW_BIOS_BASE + total_size,
+        sw64_flash_map1(c4ms->flash[i], SW_BIOS_BASE_CORE4 + total_size,
                         block_size, get_system_memory());
 
         /* Add fdt cfi-flash node */
-        sw64_flash_fdt(c4ms, SW_BIOS_BASE + total_size, block_size);
+        sw64_flash_fdt(c4ms, SW_BIOS_BASE_CORE4 + total_size, block_size);
         total_size += block_size;
     }
 }

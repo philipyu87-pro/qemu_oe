@@ -31,7 +31,7 @@ unsigned long core4_init_pc = 0xfff0000000011002;
 const KVMCapabilityInfo kvm_arch_required_capabilities[] = {
     KVM_CAP_LAST_INFO
 };
-/* 50000 jump to bootlader while 2f00000 jump to bios*/
+
 int kvm_sw64_vcpu_init(CPUState *cs)
 {
     struct kvm_regs *regs;
@@ -71,7 +71,6 @@ int kvm_arch_init(MachineState *ms, KVMState *s)
     return 0;
 }
 
-/* 50000 jump to bootlader while 2f00000 jump to bios*/
 void kvm_sw64_reset_vcpu(SW64CPU *cpu)
 {
     struct kvm_regs *regs;

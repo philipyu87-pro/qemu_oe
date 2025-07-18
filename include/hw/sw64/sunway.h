@@ -6,6 +6,9 @@
 #include "hw/loader.h"
 #include "hw/sw64/core.h"
 
+#define SW_BIOS_BASE_CORE3 0x2f00000ULL
+#define SW_BIOS_BASE_CORE4 0x10000000ULL
+
 extern const MemoryRegionOps rtc_ops;
 extern const MemoryRegionOps sw64_pci_ignore_ops;
 extern const MemoryRegionOps sw64_pci_config_ops;
@@ -24,11 +27,11 @@ void sw64_board_reset(MachineState *state, ShutdownCause reason);
 
 void sw64_set_clocksource(void);
 void sw64_set_ram_size(ram_addr_t ram_size);
-void sw64_clear_uefi_bios(void);
+void sw64_clear_uefi_bios(uint64_t bios_base);
 void sw64_clear_smp_rcb(void);
 void sw64_clear_kernel_print(void);
 void sw64_load_hmcode(const char *hmcode_filename, uint64_t *hmcode_entry);
-void sw64_find_and_load_bios(const char *bios_name);
+void sw64_find_and_load_bios(const char *bios_name, uint64_t bios_base);
 void sw64_flash_fdt(CORE4MachineState *c4ms, int64_t flash_base,
                     int64_t flash_size);
 void sw64_flash_map1(PFlashCFI01 *flash, hwaddr base, hwaddr size,

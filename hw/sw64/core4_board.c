@@ -37,7 +37,7 @@ static unsigned long coreonlines[4];
 
 static const MemMapEntry memmap[] = {
     [VIRT_BOOT_FLAG] =          {       0x820000,           0x20 },
-    [VIRT_FLASH] =              {      0x2f00000,       0x300000 },
+    [VIRT_FLASH] =              {     0x10000000,       0x300000 },
     [VIRT_PCIE_MMIO] =          {     0xe0000000,     0x20000000 },
     [VIRT_MSI] =                { 0x8000fee00000,       0x100000 },
     [VIRT_SPBU] =               { 0x803000000000,      0x1000000 },

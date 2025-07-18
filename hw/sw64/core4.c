@@ -91,14 +91,14 @@ static void core4_init(MachineState *machine)
         if (!pflash_blk0) {
             if (bios_file) {
                 /* Load bios for -bios file option */
-                sw64_find_and_load_bios(bios_file);
+                sw64_find_and_load_bios(bios_file, SW_BIOS_BASE_CORE4);
             } else {
-                sw64_find_and_load_bios(bios_name);
+                sw64_find_and_load_bios(bios_name, SW_BIOS_BASE_CORE4);
             }
         }
     }
     else {
-        sw64_clear_uefi_bios();
+        sw64_clear_uefi_bios(SW_BIOS_BASE_CORE4);
         sw64_load_kernel(kernel_filename, &kernel_entry, kernel_cmdline);
 
         if (initrd_filename) {

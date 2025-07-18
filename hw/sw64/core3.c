@@ -69,9 +69,9 @@ static void core3_init(MachineState *machine)
     g_free(hmcode_filename);
 
     if (!kernel_filename)
-        sw64_find_and_load_bios(bios_name);
+        sw64_find_and_load_bios(bios_name, SW_BIOS_BASE_CORE3);
     else {
-        sw64_clear_uefi_bios();
+        sw64_clear_uefi_bios(SW_BIOS_BASE_CORE3);
         sw64_load_kernel(kernel_filename, &kernel_entry, kernel_cmdline);
 
         if (initrd_filename) {
