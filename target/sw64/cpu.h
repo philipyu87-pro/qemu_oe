@@ -62,6 +62,8 @@
 
 #define PTE_MASK 0xbfffffffffffffff
 
+#define K_VCB_NUM 96
+
 typedef struct CPUArchState {
     uint64_t ir[32];
     uint64_t fr[128];
@@ -135,7 +137,7 @@ struct ArchCPU {
     CPUNegativeOffsetState neg;
 
     uint64_t k_regs[164];
-    uint64_t k_vcb[96];
+    uint64_t k_vcb[K_VCB_NUM];
     QEMUTimer *alarm_timer;
     target_ulong irq;
     uint32_t node_id;
