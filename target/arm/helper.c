@@ -26,6 +26,7 @@
 #include "sysemu/tcg.h"
 #include "qapi/error.h"
 #include "qemu/guest-random.h"
+#include "qemu/aarch64-cpuid.h"
 #ifdef CONFIG_TCG
 #include "semihosting/common-semi.h"
 #endif
@@ -34,6 +35,144 @@
 #define ARM_CPU_FREQ 1000000000 /* FIXME: 1 GHz, should be configurable */
 
 static void switch_mode(CPUARMState *env, int mode);
+
+#ifdef TARGET_AARCH64
+#define SYS_ID_PFR0_EL1            ARM64_SYS_REG(3, 0, 0, 1, 0)
+#define SYS_ID_PFR1_EL1            ARM64_SYS_REG(3, 0, 0, 1, 1)
+#define SYS_ID_PFR2_EL1            ARM64_SYS_REG(3, 0, 0, 3, 4)
+#define SYS_ID_DFR0_EL1            ARM64_SYS_REG(3, 0, 0, 1, 2)
+#define SYS_ID_MMFR0_EL1           ARM64_SYS_REG(3, 0, 0, 1, 4)
+#define SYS_ID_MMFR1_EL1           ARM64_SYS_REG(3, 0, 0, 1, 5)
+#define SYS_ID_MMFR2_EL1           ARM64_SYS_REG(3, 0, 0, 1, 6)
+#define SYS_ID_MMFR3_EL1           ARM64_SYS_REG(3, 0, 0, 1, 7)
+#define SYS_ID_MMFR4_EL1           ARM64_SYS_REG(3, 0, 0, 2, 6)
+#define SYS_ID_ISAR0_EL1           ARM64_SYS_REG(3, 0, 0, 2, 0)
+#define SYS_ID_ISAR1_EL1           ARM64_SYS_REG(3, 0, 0, 2, 1)
+#define SYS_ID_ISAR2_EL1           ARM64_SYS_REG(3, 0, 0, 2, 2)
+#define SYS_ID_ISAR3_EL1           ARM64_SYS_REG(3, 0, 0, 2, 3)
+#define SYS_ID_ISAR4_EL1           ARM64_SYS_REG(3, 0, 0, 2, 4)
+#define SYS_ID_ISAR5_EL1           ARM64_SYS_REG(3, 0, 0, 2, 5)
+#define SYS_ID_ISAR6_EL1           ARM64_SYS_REG(3, 0, 0, 2, 7)
+#define SYS_MVFR0_EL1              ARM64_SYS_REG(3, 0, 0, 3, 0)
+#define SYS_MVFR1_EL1              ARM64_SYS_REG(3, 0, 0, 3, 1)
+#define SYS_MVFR2_EL1              ARM64_SYS_REG(3, 0, 0, 3, 2)
+#define SYS_ID_AA64PFR0_EL1        ARM64_SYS_REG(3, 0, 0, 4, 0)
+#define SYS_ID_AA64PFR1_EL1        ARM64_SYS_REG(3, 0, 0, 4, 1)
+#define SYS_ID_AA64DFR0_EL1        ARM64_SYS_REG(3, 0, 0, 5, 0)
+#define SYS_ID_AA64ISAR0_EL1       ARM64_SYS_REG(3, 0, 0, 6, 0)
+#define SYS_ID_AA64ISAR1_EL1       ARM64_SYS_REG(3, 0, 0, 6, 1)
+#define SYS_ID_AA64MMFR0_EL1       ARM64_SYS_REG(3, 0, 0, 7, 0)
+#define SYS_ID_AA64MMFR1_EL1       ARM64_SYS_REG(3, 0, 0, 7, 1)
+#define SYS_ID_AA64MMFR2_EL1       ARM64_SYS_REG(3, 0, 0, 7, 2)
+
+struct SysRegInfo {
+    const char *name;
+    uint64_t reg;
+    uint64_t value;
+};
+
+const struct SysRegInfo sys_regs_info[] = {
+    { "ID_PFR0_EL1", SYS_ID_PFR0_EL1, 0 },
+    { "ID_PFR1_EL1", SYS_ID_PFR1_EL1, 0 },
+    { "ID_PFR2_EL1", SYS_ID_PFR2_EL1, 0 },
+    { "ID_DFR0_EL1", SYS_ID_DFR0_EL1, 0 },
+    { "ID_MMFR0_EL1", SYS_ID_MMFR0_EL1, 0 },
+    { "ID_MMFR1_EL1", SYS_ID_MMFR1_EL1, 0 },
+    { "ID_MMFR2_EL1", SYS_ID_MMFR2_EL1, 0 },
+    { "ID_MMFR3_EL1", SYS_ID_MMFR3_EL1, 0 },
+    { "ID_MMFR4_EL1", SYS_ID_MMFR4_EL1, 0 },
+    { "ID_ISAR0_EL1", SYS_ID_ISAR0_EL1, 0 },
+    { "ID_ISAR1_EL1", SYS_ID_ISAR1_EL1, 0 },
+    { "ID_ISAR2_EL1", SYS_ID_ISAR2_EL1, 0 },
+    { "ID_ISAR3_EL1", SYS_ID_ISAR3_EL1, 0 },
+    { "ID_ISAR4_EL1", SYS_ID_ISAR4_EL1, 0 },
+    { "ID_ISAR5_EL1", SYS_ID_ISAR5_EL1, 0 },
+    { "ID_ISAR6_EL1", SYS_ID_ISAR6_EL1, 0 },
+    { "MVFR0_EL1", SYS_MVFR0_EL1, 0 },
+    { "MVFR1_EL1", SYS_MVFR1_EL1, 0 },
+    { "MVFR2_EL1", SYS_MVFR2_EL1, 0 },
+    { "ID_AA64PFR0_EL1", SYS_ID_AA64PFR0_EL1, 0x01001111 },
+    { "ID_AA64PFR1_EL1", SYS_ID_AA64PFR1_EL1, 0 },
+    { "ID_AA64DFR0_EL1", SYS_ID_AA64DFR0_EL1, 0x10305106 },
+    { "ID_AA64ISAR0_EL1", SYS_ID_AA64ISAR0_EL1, 0x10000 },
+    { "ID_AA64ISAR1_EL1", SYS_ID_AA64ISAR1_EL1, 0 },
+    { "ID_AA64MMFR0_EL1", SYS_ID_AA64MMFR0_EL1, 0x1124 },
+    { "ID_AA64MMFR1_EL1", SYS_ID_AA64MMFR1_EL1, 0 },
+    { "ID_AA64MMFR2_EL1", SYS_ID_AA64MMFR2_EL1, 0 },
+};
+
+/* PHYTIUM : modify sys_regs for phytium-v. */
+int modify_arm_vcpu_regs_for_phytium_v(ARMCPU *cpu)
+{
+    int ret = 0;
+    CPUState *cs = CPU(cpu);
+    Object *obj = OBJECT(cpu);
+    ARMCPUClass *acc = ARM_CPU_GET_CLASS(obj);
+
+    if (NULL != acc->info && 0 == strcmp(acc->info->name, "phytium-v")) {
+        uint64_t val = 0;
+        for (int i = 0; i < ARRAY_SIZE(sys_regs_info); i++) {
+            val = sys_regs_info[i].value;
+            ret = kvm_set_one_reg(cs, sys_regs_info[i].reg, &val);
+            if (ret) {
+                break;
+            }
+        }
+    }
+
+    return ret;
+}
+
+/* PHYTIUM: check compatibility for live migration on phytium soc. */
+bool check_compatibility_for_phytium(ARMCPU *cpu)
+{
+    Object *obj = OBJECT(cpu);
+    ARMCPUClass *acc = ARM_CPU_GET_CLASS(obj);
+
+    int i;
+    bool ret = true;
+    uint8_t src_impl = 0;
+    uint16_t src_partnum = 0;
+    uint64_t src_midr = 0;
+
+    if (NULL != acc->info && 0 == strcmp(acc->info->name, "phytium-v"))
+        ret = true;
+    else {
+        for (i = 0; i < cpu->cpreg_array_len; i++) {
+            uint64_t regidx = cpu->cpreg_indexes[i];
+            if (regidx == ARM64_SYS_REG(3, 0, 0, 0, 0)) {
+                src_midr = cpu->cpreg_values[i];
+                src_impl = (src_midr >> 24) & 0xff;
+                src_partnum = (src_midr >> 4) & 0x0fff;
+                break;
+            }
+        }
+
+        if (src_impl == ARM_CPU_IMP_PHYTIUM) {
+            if (is_phytium_cpu()) {
+                if (qemu_read_cpuid_part_number() >= src_partnum) {
+                    ret = true;
+                } else {
+                    ret = false;
+                }
+            } else if (qemu_read_cpuid_implementor() == 0x48) {
+                if (src_partnum == PHYTIUM_CPU_PART_FTC662
+                    || src_partnum == PHYTIUM_CPU_PART_FTC663) {
+                    ret = true;
+                } else {
+                    ret = false;
+                }
+            } else {
+                ret = false;
+            }
+        } else {
+            ret = false;
+        }
+    }
+
+    return ret;
+}
+#endif /* TARGET_AARCH64 */
 
 static uint64_t raw_read(CPUARMState *env, const ARMCPRegInfo *ri)
 {
@@ -7268,7 +7407,7 @@ static void define_pmu_regs(ARMCPU *cpu)
 static uint64_t id_pfr1_read(CPUARMState *env, const ARMCPRegInfo *ri)
 {
     ARMCPU *cpu = env_archcpu(env);
-    uint64_t pfr1 = cpu->isar.id_pfr1;
+    uint64_t pfr1 = cpu->isar.regs[ID_PFR1];
 
     if (env->gicv3state) {
         pfr1 |= 1 << 28;
@@ -7279,7 +7418,7 @@ static uint64_t id_pfr1_read(CPUARMState *env, const ARMCPRegInfo *ri)
 static uint64_t id_aa64pfr0_read(CPUARMState *env, const ARMCPRegInfo *ri)
 {
     ARMCPU *cpu = env_archcpu(env);
-    uint64_t pfr0 = cpu->isar.id_aa64pfr0;
+    uint64_t pfr0 = cpu->isar.regs[ID_AA64PFR0];
 
     if (env->gicv3state) {
         pfr0 |= 1 << 24;
@@ -8223,7 +8362,7 @@ void register_cp_regs_for_features(ARMCPU *cpu)
               .opc0 = 3, .opc1 = 0, .crn = 0, .crm = 1, .opc2 = 0,
               .access = PL1_R, .type = ARM_CP_CONST,
               .accessfn = access_aa32_tid3,
-              .resetvalue = cpu->isar.id_pfr0 },
+              .resetvalue = cpu->isar.regs[ID_PFR0] },
             /*
              * ID_PFR1 is not a plain ARM_CP_CONST because we don't know
              * the value of the GIC field until after we define these regs.
@@ -8234,7 +8373,7 @@ void register_cp_regs_for_features(ARMCPU *cpu)
               .accessfn = access_aa32_tid3,
 #ifdef CONFIG_USER_ONLY
               .type = ARM_CP_CONST,
-              .resetvalue = cpu->isar.id_pfr1,
+              .resetvalue = cpu->isar.regs[ID_PFR1],
 #else
               .type = ARM_CP_NO_RAW,
               .accessfn = access_aa32_tid3,
@@ -8246,7 +8385,7 @@ void register_cp_regs_for_features(ARMCPU *cpu)
               .opc0 = 3, .opc1 = 0, .crn = 0, .crm = 1, .opc2 = 2,
               .access = PL1_R, .type = ARM_CP_CONST,
               .accessfn = access_aa32_tid3,
-              .resetvalue = cpu->isar.id_dfr0 },
+              .resetvalue = cpu->isar.regs[ID_DFR0] },
             { .name = "ID_AFR0", .state = ARM_CP_STATE_BOTH,
               .opc0 = 3, .opc1 = 0, .crn = 0, .crm = 1, .opc2 = 3,
               .access = PL1_R, .type = ARM_CP_CONST,
@@ -8256,62 +8395,62 @@ void register_cp_regs_for_features(ARMCPU *cpu)
               .opc0 = 3, .opc1 = 0, .crn = 0, .crm = 1, .opc2 = 4,
               .access = PL1_R, .type = ARM_CP_CONST,
               .accessfn = access_aa32_tid3,
-              .resetvalue = cpu->isar.id_mmfr0 },
+              .resetvalue = cpu->isar.regs[ID_MMFR0] },
             { .name = "ID_MMFR1", .state = ARM_CP_STATE_BOTH,
               .opc0 = 3, .opc1 = 0, .crn = 0, .crm = 1, .opc2 = 5,
               .access = PL1_R, .type = ARM_CP_CONST,
               .accessfn = access_aa32_tid3,
-              .resetvalue = cpu->isar.id_mmfr1 },
+              .resetvalue = cpu->isar.regs[ID_MMFR1] },
             { .name = "ID_MMFR2", .state = ARM_CP_STATE_BOTH,
               .opc0 = 3, .opc1 = 0, .crn = 0, .crm = 1, .opc2 = 6,
               .access = PL1_R, .type = ARM_CP_CONST,
               .accessfn = access_aa32_tid3,
-              .resetvalue = cpu->isar.id_mmfr2 },
+              .resetvalue = cpu->isar.regs[ID_MMFR2] },
             { .name = "ID_MMFR3", .state = ARM_CP_STATE_BOTH,
               .opc0 = 3, .opc1 = 0, .crn = 0, .crm = 1, .opc2 = 7,
               .access = PL1_R, .type = ARM_CP_CONST,
               .accessfn = access_aa32_tid3,
-              .resetvalue = cpu->isar.id_mmfr3 },
+              .resetvalue = cpu->isar.regs[ID_MMFR3] },
             { .name = "ID_ISAR0", .state = ARM_CP_STATE_BOTH,
               .opc0 = 3, .opc1 = 0, .crn = 0, .crm = 2, .opc2 = 0,
               .access = PL1_R, .type = ARM_CP_CONST,
               .accessfn = access_aa32_tid3,
-              .resetvalue = cpu->isar.id_isar0 },
+              .resetvalue = cpu->isar.regs[ID_ISAR0] },
             { .name = "ID_ISAR1", .state = ARM_CP_STATE_BOTH,
               .opc0 = 3, .opc1 = 0, .crn = 0, .crm = 2, .opc2 = 1,
               .access = PL1_R, .type = ARM_CP_CONST,
               .accessfn = access_aa32_tid3,
-              .resetvalue = cpu->isar.id_isar1 },
+              .resetvalue = cpu->isar.regs[ID_ISAR1] },
             { .name = "ID_ISAR2", .state = ARM_CP_STATE_BOTH,
               .opc0 = 3, .opc1 = 0, .crn = 0, .crm = 2, .opc2 = 2,
               .access = PL1_R, .type = ARM_CP_CONST,
               .accessfn = access_aa32_tid3,
-              .resetvalue = cpu->isar.id_isar2 },
+              .resetvalue = cpu->isar.regs[ID_ISAR2] },
             { .name = "ID_ISAR3", .state = ARM_CP_STATE_BOTH,
               .opc0 = 3, .opc1 = 0, .crn = 0, .crm = 2, .opc2 = 3,
               .access = PL1_R, .type = ARM_CP_CONST,
               .accessfn = access_aa32_tid3,
-              .resetvalue = cpu->isar.id_isar3 },
+              .resetvalue = cpu->isar.regs[ID_ISAR3] },
             { .name = "ID_ISAR4", .state = ARM_CP_STATE_BOTH,
               .opc0 = 3, .opc1 = 0, .crn = 0, .crm = 2, .opc2 = 4,
               .access = PL1_R, .type = ARM_CP_CONST,
               .accessfn = access_aa32_tid3,
-              .resetvalue = cpu->isar.id_isar4 },
+              .resetvalue = cpu->isar.regs[ID_ISAR4] },
             { .name = "ID_ISAR5", .state = ARM_CP_STATE_BOTH,
               .opc0 = 3, .opc1 = 0, .crn = 0, .crm = 2, .opc2 = 5,
               .access = PL1_R, .type = ARM_CP_CONST,
               .accessfn = access_aa32_tid3,
-              .resetvalue = cpu->isar.id_isar5 },
+              .resetvalue = cpu->isar.regs[ID_ISAR5] },
             { .name = "ID_MMFR4", .state = ARM_CP_STATE_BOTH,
               .opc0 = 3, .opc1 = 0, .crn = 0, .crm = 2, .opc2 = 6,
               .access = PL1_R, .type = ARM_CP_CONST,
               .accessfn = access_aa32_tid3,
-              .resetvalue = cpu->isar.id_mmfr4 },
+              .resetvalue = cpu->isar.regs[ID_MMFR4] },
             { .name = "ID_ISAR6", .state = ARM_CP_STATE_BOTH,
               .opc0 = 3, .opc1 = 0, .crn = 0, .crm = 2, .opc2 = 7,
               .access = PL1_R, .type = ARM_CP_CONST,
               .accessfn = access_aa32_tid3,
-              .resetvalue = cpu->isar.id_isar6 },
+              .resetvalue = cpu->isar.regs[ID_ISAR6] },
         };
         define_arm_cp_regs(cpu, v6_idregs);
         define_arm_cp_regs(cpu, v6_cp_reginfo);
@@ -8366,7 +8505,7 @@ void register_cp_regs_for_features(ARMCPU *cpu)
               .access = PL1_R,
 #ifdef CONFIG_USER_ONLY
               .type = ARM_CP_CONST,
-              .resetvalue = cpu->isar.id_aa64pfr0
+              .resetvalue = cpu->isar.regs[ID_AA64PFR0]
 #else
               .type = ARM_CP_NO_RAW,
               .accessfn = access_aa64_tid3,
@@ -8378,7 +8517,7 @@ void register_cp_regs_for_features(ARMCPU *cpu)
               .opc0 = 3, .opc1 = 0, .crn = 0, .crm = 4, .opc2 = 1,
               .access = PL1_R, .type = ARM_CP_CONST,
               .accessfn = access_aa64_tid3,
-              .resetvalue = cpu->isar.id_aa64pfr1},
+              .resetvalue = cpu->isar.regs[ID_AA64PFR1]},
             { .name = "ID_AA64PFR2_EL1_RESERVED", .state = ARM_CP_STATE_AA64,
               .opc0 = 3, .opc1 = 0, .crn = 0, .crm = 4, .opc2 = 2,
               .access = PL1_R, .type = ARM_CP_CONST,
@@ -8393,12 +8532,12 @@ void register_cp_regs_for_features(ARMCPU *cpu)
               .opc0 = 3, .opc1 = 0, .crn = 0, .crm = 4, .opc2 = 4,
               .access = PL1_R, .type = ARM_CP_CONST,
               .accessfn = access_aa64_tid3,
-              .resetvalue = cpu->isar.id_aa64zfr0 },
+              .resetvalue = cpu->isar.regs[ID_AA64ZFR0] },
             { .name = "ID_AA64SMFR0_EL1", .state = ARM_CP_STATE_AA64,
               .opc0 = 3, .opc1 = 0, .crn = 0, .crm = 4, .opc2 = 5,
               .access = PL1_R, .type = ARM_CP_CONST,
               .accessfn = access_aa64_tid3,
-              .resetvalue = cpu->isar.id_aa64smfr0 },
+              .resetvalue = cpu->isar.regs[ID_AA64SMFR0] },
             { .name = "ID_AA64PFR6_EL1_RESERVED", .state = ARM_CP_STATE_AA64,
               .opc0 = 3, .opc1 = 0, .crn = 0, .crm = 4, .opc2 = 6,
               .access = PL1_R, .type = ARM_CP_CONST,
@@ -8413,12 +8552,12 @@ void register_cp_regs_for_features(ARMCPU *cpu)
               .opc0 = 3, .opc1 = 0, .crn = 0, .crm = 5, .opc2 = 0,
               .access = PL1_R, .type = ARM_CP_CONST,
               .accessfn = access_aa64_tid3,
-              .resetvalue = cpu->isar.id_aa64dfr0 },
+              .resetvalue = cpu->isar.regs[ID_AA64DFR0] },
             { .name = "ID_AA64DFR1_EL1", .state = ARM_CP_STATE_AA64,
               .opc0 = 3, .opc1 = 0, .crn = 0, .crm = 5, .opc2 = 1,
               .access = PL1_R, .type = ARM_CP_CONST,
               .accessfn = access_aa64_tid3,
-              .resetvalue = cpu->isar.id_aa64dfr1 },
+              .resetvalue = cpu->isar.regs[ID_AA64DFR1] },
             { .name = "ID_AA64DFR2_EL1_RESERVED", .state = ARM_CP_STATE_AA64,
               .opc0 = 3, .opc1 = 0, .crn = 0, .crm = 5, .opc2 = 2,
               .access = PL1_R, .type = ARM_CP_CONST,
@@ -8453,17 +8592,17 @@ void register_cp_regs_for_features(ARMCPU *cpu)
               .opc0 = 3, .opc1 = 0, .crn = 0, .crm = 6, .opc2 = 0,
               .access = PL1_R, .type = ARM_CP_CONST,
               .accessfn = access_aa64_tid3,
-              .resetvalue = cpu->isar.id_aa64isar0 },
+              .resetvalue = cpu->isar.regs[ID_AA64ISAR0] },
             { .name = "ID_AA64ISAR1_EL1", .state = ARM_CP_STATE_AA64,
               .opc0 = 3, .opc1 = 0, .crn = 0, .crm = 6, .opc2 = 1,
               .access = PL1_R, .type = ARM_CP_CONST,
               .accessfn = access_aa64_tid3,
-              .resetvalue = cpu->isar.id_aa64isar1 },
+              .resetvalue = cpu->isar.regs[ID_AA64ISAR1] },
             { .name = "ID_AA64ISAR2_EL1", .state = ARM_CP_STATE_AA64,
               .opc0 = 3, .opc1 = 0, .crn = 0, .crm = 6, .opc2 = 2,
               .access = PL1_R, .type = ARM_CP_CONST,
               .accessfn = access_aa64_tid3,
-              .resetvalue = cpu->isar.id_aa64isar2 },
+              .resetvalue = cpu->isar.regs[ID_AA64ISAR2] },
             { .name = "ID_AA64ISAR3_EL1_RESERVED", .state = ARM_CP_STATE_AA64,
               .opc0 = 3, .opc1 = 0, .crn = 0, .crm = 6, .opc2 = 3,
               .access = PL1_R, .type = ARM_CP_CONST,
@@ -8493,17 +8632,17 @@ void register_cp_regs_for_features(ARMCPU *cpu)
               .opc0 = 3, .opc1 = 0, .crn = 0, .crm = 7, .opc2 = 0,
               .access = PL1_R, .type = ARM_CP_CONST,
               .accessfn = access_aa64_tid3,
-              .resetvalue = cpu->isar.id_aa64mmfr0 },
+              .resetvalue = cpu->isar.regs[ID_AA64MMFR0] },
             { .name = "ID_AA64MMFR1_EL1", .state = ARM_CP_STATE_AA64,
               .opc0 = 3, .opc1 = 0, .crn = 0, .crm = 7, .opc2 = 1,
               .access = PL1_R, .type = ARM_CP_CONST,
               .accessfn = access_aa64_tid3,
-              .resetvalue = cpu->isar.id_aa64mmfr1 },
+              .resetvalue = cpu->isar.regs[ID_AA64MMFR1] },
             { .name = "ID_AA64MMFR2_EL1", .state = ARM_CP_STATE_AA64,
               .opc0 = 3, .opc1 = 0, .crn = 0, .crm = 7, .opc2 = 2,
               .access = PL1_R, .type = ARM_CP_CONST,
               .accessfn = access_aa64_tid3,
-              .resetvalue = cpu->isar.id_aa64mmfr2 },
+              .resetvalue = cpu->isar.regs[ID_AA64MMFR2] },
             { .name = "ID_AA64MMFR3_EL1_RESERVED", .state = ARM_CP_STATE_AA64,
               .opc0 = 3, .opc1 = 0, .crn = 0, .crm = 7, .opc2 = 3,
               .access = PL1_R, .type = ARM_CP_CONST,
@@ -8533,17 +8672,17 @@ void register_cp_regs_for_features(ARMCPU *cpu)
               .opc0 = 3, .opc1 = 0, .crn = 0, .crm = 3, .opc2 = 0,
               .access = PL1_R, .type = ARM_CP_CONST,
               .accessfn = access_aa64_tid3,
-              .resetvalue = cpu->isar.mvfr0 },
+              .resetvalue = cpu->isar.regs[MVFR0] },
             { .name = "MVFR1_EL1", .state = ARM_CP_STATE_AA64,
               .opc0 = 3, .opc1 = 0, .crn = 0, .crm = 3, .opc2 = 1,
               .access = PL1_R, .type = ARM_CP_CONST,
               .accessfn = access_aa64_tid3,
-              .resetvalue = cpu->isar.mvfr1 },
+              .resetvalue = cpu->isar.regs[MVFR1] },
             { .name = "MVFR2_EL1", .state = ARM_CP_STATE_AA64,
               .opc0 = 3, .opc1 = 0, .crn = 0, .crm = 3, .opc2 = 2,
               .access = PL1_R, .type = ARM_CP_CONST,
               .accessfn = access_aa64_tid3,
-              .resetvalue = cpu->isar.mvfr2 },
+              .resetvalue = cpu->isar.regs[MVFR2] },
             /*
              * "0, c0, c3, {0,1,2}" are the encodings corresponding to
              * AArch64 MVFR[012]_EL1. Define the STATE_AA32 encoding
@@ -8580,17 +8719,17 @@ void register_cp_regs_for_features(ARMCPU *cpu)
               .opc0 = 3, .opc1 = 0, .crn = 0, .crm = 3, .opc2 = 4,
               .access = PL1_R, .type = ARM_CP_CONST,
               .accessfn = access_aa64_tid3,
-              .resetvalue = cpu->isar.id_pfr2 },
+              .resetvalue = cpu->isar.regs[ID_PFR2] },
             { .name = "ID_DFR1", .state = ARM_CP_STATE_BOTH,
               .opc0 = 3, .opc1 = 0, .crn = 0, .crm = 3, .opc2 = 5,
               .access = PL1_R, .type = ARM_CP_CONST,
               .accessfn = access_aa64_tid3,
-              .resetvalue = cpu->isar.id_dfr1 },
+              .resetvalue = cpu->isar.regs[ID_DFR1] },
             { .name = "ID_MMFR5", .state = ARM_CP_STATE_BOTH,
               .opc0 = 3, .opc1 = 0, .crn = 0, .crm = 3, .opc2 = 6,
               .access = PL1_R, .type = ARM_CP_CONST,
               .accessfn = access_aa64_tid3,
-              .resetvalue = cpu->isar.id_mmfr5 },
+              .resetvalue = cpu->isar.regs[ID_MMFR5] },
             { .name = "RES_0_C0_C3_7", .state = ARM_CP_STATE_BOTH,
               .opc0 = 3, .opc1 = 0, .crn = 0, .crm = 3, .opc2 = 7,
               .access = PL1_R, .type = ARM_CP_CONST,
