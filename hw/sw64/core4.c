@@ -58,8 +58,14 @@ static void core4_init(MachineState *machine)
     core4_board_init(machine);
 
     sw64_set_ram_size(ram_size);
-    sw64_clear_smp_rcb();
-    sw64_clear_kernel_print();
+
+    /* Clear the smp_rcb fields to ensure the correctness of reset process. */
+    sw64_clear_rom_blob("smp_rcb", SW_SMP_RCB_BASE, 0x20);
+
+    /* Clear the memory where the kernel is printed when the vm reboots
+     * will make debugging easier.
+     * */
+    sw64_clear_rom_blob("kernel_print", SW_KERNEL_PRINT_BASE, 0x4000);
 
     hmcode_filename = qemu_find_file(QEMU_FILE_TYPE_BIOS, hmcode_name);
     if (hmcode_filename == NULL) {
@@ -74,6 +80,12 @@ static void core4_init(MachineState *machine)
         const char *bios_file;
         bios_file = machine->firmware;
         BlockBackend *pflash_blk0;
+
+        /* Clear the first 8 bytes of KERNEL_START to ensure the correctness
+         * of reset process.
+         * */
+        sw64_clear_rom_blob("kernel_start", SW_KERNEL_START_BASE, 0x8);
+
         for (i = 0; i < ARRAY_SIZE(c4ms->flash); i++) {
             pflash_cfi01_legacy_drive(c4ms->flash[i],
                                       drive_get(IF_PFLASH, 0, i));
@@ -98,7 +110,11 @@ static void core4_init(MachineState *machine)
         }
     }
     else {
-        sw64_clear_uefi_bios(SW_BIOS_BASE_CORE4);
+        /* Clear the first 8 bytes of UEFI BIOS to ensure the correctness
+         * of reset process.
+         * */
+        sw64_clear_rom_blob("uefi_bios", SW_BIOS_BASE_CORE4, 0x8);
+
         sw64_load_kernel(kernel_filename, &kernel_entry, kernel_cmdline);
 
         if (initrd_filename) {

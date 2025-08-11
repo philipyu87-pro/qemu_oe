@@ -47,7 +47,8 @@ static void core3_init(MachineState *machine)
     core3_board_init(machine);
 
     sw64_set_ram_size(ram_size);
-    sw64_clear_smp_rcb();
+    /* Clear the smp_rcb fields to ensure the correctness of reset process. */
+    sw64_clear_rom_blob("smp_rcb", SW_SMP_RCB_BASE, 0x20);
 
     hmcode_filename = qemu_find_file(QEMU_FILE_TYPE_BIOS, hmcode_name);
     if (hmcode_filename == NULL) {
@@ -71,7 +72,10 @@ static void core3_init(MachineState *machine)
     if (!kernel_filename)
         sw64_find_and_load_bios(bios_name, SW_BIOS_BASE_CORE3);
     else {
-        sw64_clear_uefi_bios(SW_BIOS_BASE_CORE3);
+        /* Clear the first 8 bytes of UEFI BIOS to ensure the correctness
+         * of reset process.
+         * */
+        sw64_clear_rom_blob("uefi_bios", SW_BIOS_BASE_CORE3, 0x8);
         sw64_load_kernel(kernel_filename, &kernel_entry, kernel_cmdline);
 
         if (initrd_filename) {

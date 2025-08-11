@@ -8,6 +8,9 @@
 
 #define SW_BIOS_BASE_CORE3 0x2f00000ULL
 #define SW_BIOS_BASE_CORE4 0x10000000ULL
+#define SW_KERNEL_PRINT_BASE 0x700000ULL
+#define SW_KERNEL_START_BASE 0x910000ULL
+#define SW_SMP_RCB_BASE 0x820000ULL
 
 extern const MemoryRegionOps rtc_ops;
 extern const MemoryRegionOps sw64_pci_ignore_ops;
@@ -27,9 +30,7 @@ void sw64_board_reset(MachineState *state, ShutdownCause reason);
 
 void sw64_set_clocksource(void);
 void sw64_set_ram_size(ram_addr_t ram_size);
-void sw64_clear_uefi_bios(uint64_t bios_base);
-void sw64_clear_smp_rcb(void);
-void sw64_clear_kernel_print(void);
+void sw64_clear_rom_blob(const char *name, uint64_t base_addr, size_t size);
 void sw64_load_hmcode(const char *hmcode_filename, uint64_t *hmcode_entry);
 void sw64_find_and_load_bios(const char *bios_name, uint64_t bios_base);
 void sw64_flash_fdt(CORE4MachineState *c4ms, int64_t flash_base,

@@ -251,6 +251,9 @@ void main_cpu_reset(void *opaque)
 {
     SW64CPU *cpu = opaque;
 
+    if (!kvm_enabled()) {
+        timer_del(cpu->alarm_timer);
+    }
     cpu_reset(CPU(cpu));
 
     return;
@@ -297,37 +300,11 @@ void sw64_set_ram_size(ram_addr_t ram_size)
     return;
 }
 
-void sw64_clear_uefi_bios(uint64_t bios_base)
+void sw64_clear_rom_blob(const char *name, uint64_t base_addr, size_t size)
 {
-    unsigned long uefi_bios[1] = {0};
-
-    /* Clear the first 8 bytes of UEFI BIOS to ensure the correctness
-     * of reset process.
-     * */
-    rom_add_blob_fixed("uefi_bios", uefi_bios, 0x8, bios_base);
-
-    return;
-}
-
-void sw64_clear_smp_rcb(void)
-{
-    unsigned long smp_rcb[4] = {0};
-
-    /* Clear the smp_rcb fields to ensure the correctness of reset process. */
-    rom_add_blob_fixed("smp_rcb", smp_rcb, 0x20, 0x820000);
-
-    return;
-}
-
-void sw64_clear_kernel_print(void)
-{
-    unsigned long kernel_print[2048] = {0};
-
-    /*
-     * Clear the memory where the kernel is printed when the vm reboots
-     * will make debugging easier.
-     */
-    rom_add_blob_fixed("kernel_print", kernel_print, 0x4000, 0x700000);
+    void *ptr = g_malloc0(size);
+    rom_add_blob_fixed(name, ptr, size, base_addr);
+    g_free(ptr);
 
     return;
 }
