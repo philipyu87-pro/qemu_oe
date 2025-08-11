@@ -161,7 +161,7 @@ do_pgmiss:
 
     ret = -1;
 exit:
-    *pphys = phys;
+    *pphys = phys & PHYS_ADDR_MASK;
     *pprot = prot;
     qemu_log_mask(CPU_LOG_MMU, "lookup for %s at 0x%lx -> %s (prot %c%c%c)\n",
                   prot_need & PAGE_READ  ? "reading" : (prot_need &

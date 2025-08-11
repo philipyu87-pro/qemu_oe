@@ -61,6 +61,7 @@
 #define MCU_CLOCK 25000000
 
 #define PTE_MASK 0xbfffffffffffffff
+#define PHYS_ADDR_MASK 0xffffffffffff
 
 #define K_VCB_NUM 96
 
