@@ -2857,7 +2857,7 @@ int qemu_loadvm_state_main(QEMUFile *f, MigrationIncomingState *mis)
     uint8_t section_type;
     int ret = 0;
 
-    if (qemu_mutex_iothread_locked()) {
+    if (bql_locked()) {
         memory_region_transaction_begin();
     }
 
@@ -2904,7 +2904,7 @@ retry:
     }
 
 out:
-    if (qemu_mutex_iothread_locked()) {
+    if (bql_locked()) {
         memory_region_transaction_commit();
     }
     if (ret < 0) {
