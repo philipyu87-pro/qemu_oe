@@ -49,7 +49,7 @@ typedef struct GenericStateManager GenericStateManager;
 DECLARE_OBJ_CHECKERS(GenericStateManager, GenericStateManagerClass,
                      GENERIC_STATE_MANAGER, TYPE_GENERIC_STATE_MANAGER)
 
-#define TYPE_RAM_DISCARD_MANAGER "qemu:ram-discard-manager"
+#define TYPE_RAM_DISCARD_MANAGER "ram-discard-manager"
 typedef struct RamDiscardManagerClass RamDiscardManagerClass;
 typedef struct RamDiscardManager RamDiscardManager;
 DECLARE_OBJ_CHECKERS(RamDiscardManager, RamDiscardManagerClass,
