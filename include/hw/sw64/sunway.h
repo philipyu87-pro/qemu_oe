@@ -48,7 +48,7 @@ void sw64_board_alarm_timer(void *opaque);
 void sw64_create_alarm_timer(MachineState *ms, BoardState *bs);
 uint64_t convert_bit(int n);
 FWCfgState *sw64_create_fw_cfg(hwaddr addr, hwaddr size);
-void sw64_virt_build_smbios(FWCfgState *fw_cfg);
+void sw64_virt_build_smbios(FWCfgState *fw_cfg, const char *version);
 void sw64_board_set_irq(void *opaque, int irq, int level);
 int sw64_board_map_irq(PCIDevice *d, int irq_num);
 void serial_set_irq(void *opaque, int irq, int level);

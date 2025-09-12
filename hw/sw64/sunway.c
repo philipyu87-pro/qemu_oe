@@ -582,7 +582,7 @@ FWCfgState *sw64_create_fw_cfg(hwaddr addr, hwaddr size)
     return fw_cfg;
 }
 
-void sw64_virt_build_smbios(FWCfgState *fw_cfg)
+void sw64_virt_build_smbios(FWCfgState *fw_cfg, const char *version)
 {
     uint8_t *smbios_tables, *smbios_anchor;
     size_t smbios_tables_len, smbios_anchor_len;
@@ -592,7 +592,7 @@ void sw64_virt_build_smbios(FWCfgState *fw_cfg)
         product = "KVM Virtual Machine";
 
     smbios_set_defaults("QEMU", product,
-                        "sw64", false,
+                        version, false,
                         true, SMBIOS_ENTRY_POINT_TYPE_64);
 
     smbios_get_tables(MACHINE(qdev_get_machine()), NULL, 0,

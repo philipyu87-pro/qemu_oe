@@ -62,11 +62,12 @@ static const int irqmap[] = {
 static void core4_virt_build_smbios(CORE4MachineState *core4ms)
 {
     FWCfgState *fw_cfg = core4ms->fw_cfg;
+    const char *version = "WX-H8000";
 
     if (!fw_cfg)
         return;
 
-    sw64_virt_build_smbios(fw_cfg);
+    sw64_virt_build_smbios(fw_cfg, version);
 }
 
 static uint64_t spbu_read(void *opaque, hwaddr addr, unsigned size)

@@ -53,10 +53,11 @@ static const int irqmap[] = {
 static void core3_virt_build_smbios(CORE3MachineState *core3ms)
 {
     FWCfgState *fw_cfg = core3ms->fw_cfg;
+    const char * version = "SW3231";
 
     if (!fw_cfg)
         return;
-    sw64_virt_build_smbios(fw_cfg);
+    sw64_virt_build_smbios(fw_cfg, version);
 }
 
 static uint64_t mcu_read(void *opaque, hwaddr addr, unsigned size)
