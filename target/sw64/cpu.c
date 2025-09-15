@@ -338,6 +338,16 @@ static void sw64_cpu_reset(DeviceState *dev)
     scc->parent_reset(dev);
 
     if (!kvm_enabled()) {
+        int i;
+        /* clear ir */
+        for (i = 0; i < IR_NUM; i++)
+            env->ir[i] = 0;
+        /* clear fr */
+        for (i = 0; i < FR_NUM; i++)
+            env->fr[i] = 0;
+        /* clear csr */
+        for (i = 0; i < CSR_NUM; i++)
+            env->csr[i] = 0;
         env->pc = env->hm_entry;
         env->flags = ENV_FLAG_HM_MODE;
         env->csr[CID] = cpu->core_id;
@@ -346,7 +356,6 @@ static void sw64_cpu_reset(DeviceState *dev)
                     FPCR_MASK(OVFD) | FPCR_MASK(DZED) |
                     FPCR_MASK(INVD) | FPCR_MASK(DNOD);
         if (test_feature(env, SW64_FEATURE_CORE4)) {
-            env->csr[WR_FREGS] = 0;
             env->fpcr |= FPCR_MASK(OVID) | FPCR_MASK(DNZ);
             if (cpu->core_id == 0) {
                 env->ir[16] = 0xA2024;

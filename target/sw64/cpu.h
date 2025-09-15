@@ -64,15 +64,18 @@
 #define PHYS_ADDR_MASK 0xffffffffffff
 
 #define K_VCB_NUM 96
+#define IR_NUM 32
+#define FR_NUM 128
+#define CSR_NUM 256
 #define CPUINFO_PATH "/proc/cpuinfo"
 
 typedef struct CPUArchState {
-    uint64_t ir[32];
-    uint64_t fr[128];
+    uint64_t ir[IR_NUM];
+    uint64_t fr[FR_NUM];
     uint64_t pc;
     bool is_slave;
 
-    uint64_t csr[0x100];
+    uint64_t csr[CSR_NUM];
     uint64_t fpcr;
     uint64_t fpcr_exc_enable;
     uint8_t fpcr_round_mode;

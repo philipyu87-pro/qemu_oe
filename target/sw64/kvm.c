@@ -58,11 +58,33 @@ void kvm_sw64_reset_vcpu(SW64CPU *cpu)
     struct kvm_regs *regs;
     CPUState *cs = CPU(cpu);
     CPUSW64State *env = cpu_env(cs);
-    int ret;
+    int ret, i, j;
     regs = (struct kvm_regs *)cpu->k_regs;
-    if (test_feature(env, SW64_FEATURE_CORE3))
+    if (test_feature(env, SW64_FEATURE_CORE3)) {
+        for (i = 0; i < 27; i++) {
+            regs->c3_regs.r[i] = 0;
+        }
+        for (i = 0; i < 124; i++) {
+            regs->c3_regs.fp[i] = 0;
+        }
+        regs->c3_regs.fpcr = 0;
+        regs->c3_regs.r16 = 0;
+        regs->c3_regs.r17 = 0;
+        regs->c3_regs.r18 = 0;
+
         regs->c3_regs.pc = core3_init_pc;
-    else if (test_feature(env, SW64_FEATURE_CORE4)) {
+    } else if (test_feature(env, SW64_FEATURE_CORE4)) {
+        for (i = 0; i < 30; i++) {
+            regs->c4_regs.r[i] = 0;
+        }
+        for (i = 0; i < 30; i++) {
+            for (j = 0; j < 4; j++) {
+                regs->c4_regs.fpstate.fp[i].v[j] = 0;
+            }
+        }
+
+        regs->c4_regs.fpstate.fpcr = 0;
+
         if (kvm_arch_vcpu_id(cs) == 0) {
             regs->c4_regs.r[16] = 0xDEED2024;
             regs->c4_regs.r[17] = dtb_start_c4;
@@ -152,7 +174,7 @@ int kvm_arch_get_registers(CPUState *cs)
 
 int kvm_arch_put_registers(CPUState *cs, int level)
 {
-    int ret;
+    int ret, i;
     SW64CPU *cpu = SW64_CPU(cs);
     struct kvm_regs *regs;
     CPUSW64State *env = &cpu->env;
@@ -160,7 +182,6 @@ int kvm_arch_put_registers(CPUState *cs, int level)
     regs = (struct kvm_regs *)cpu->k_regs;
 
     if (level == KVM_PUT_RUNTIME_STATE) {
-        int i;
         if (test_feature(env, SW64_FEATURE_CORE3)) {
             for (i = 0; i < 16; i++)
                 regs->c3_regs.r[i] = env->ir[i];
@@ -198,25 +219,28 @@ int kvm_arch_put_registers(CPUState *cs, int level)
     if (ret < 0)
         return ret;
 
+    if (test_feature(env, SW64_FEATURE_CORE3)) {
+        if (level >= KVM_PUT_RESET_STATE) {
+            for (i = 0; i < K_VCB_NUM; i++) {
+                cpu->k_vcb[i] = 0x0;
+            }
+            /* set guest interrupt off */
+            cpu->k_vcb[24] = 0x1;
+        }
+    }
 
     if (test_feature(env, SW64_FEATURE_CORE4)) {
-        if (level == KVM_PUT_RESET_STATE) {
-            int j;
-            /* Set initial value of PTBR_USR */
-            for (j = 0; j < K_VCB_NUM; j++) {
-                cpu->k_vcb[j] = 0x0;
+        if (level >= KVM_PUT_RESET_STATE) {
+            for (i = 0; i < K_VCB_NUM; i++) {
+                cpu->k_vcb[i] = 0x0;
             }
+            /* set guest interrupt off */
+            cpu->k_vcb[25] = 0x1;
         }
         /* Set initial value of CSR_ATC */
         cpu->k_vcb[50] = 0x3;
         /* Set initial value of CSR_PRI_BASE */
         cpu->k_vcb[51] = 0x10000;
-
-        /* Clear irqs_pending */
-        cpu->k_vcb[61] = 0x0;
-        cpu->k_vcb[62] = 0x0;
-        cpu->k_vcb[63] = 0x0;
-        cpu->k_vcb[64] = 0x0;
     }
 
     cpu->k_vcb[15] = kvm_arch_vcpu_id(cs);
