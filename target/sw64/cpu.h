@@ -60,7 +60,7 @@
 
 #define MCU_CLOCK 25000000
 
-#define init_pc 0xffffffff80011100
+#define PTE_MASK 0xbfffffffffffffff
 
 typedef struct CPUSW64State CPUSW64State;
 typedef CPUSW64State CPUArchState;
@@ -118,6 +118,7 @@ struct CPUSW64State {
     uint8_t stable;
 };
 #define SW64_FEATURE_CORE3  0x2
+#define SW64_FEATURE_CORE4  0x4
 
 static inline void set_feature(CPUSW64State *env, int feature)
 {
@@ -137,11 +138,14 @@ struct SW64CPU {
     CPUNegativeOffsetState neg;
     CPUSW64State env;
 
-    uint64_t k_regs[158];
-    uint64_t k_vcb[48];
+    uint64_t k_regs[164];
+    uint64_t k_vcb[96];
     QEMUTimer *alarm_timer;
     target_ulong irq;
-    uint32_t cid;
+    uint32_t node_id;
+    uint32_t thread_id;
+    uint32_t core_id;
+    uint32_t socket_id;
 };
 
 enum {
@@ -228,8 +232,9 @@ static inline SW64CPU *sw64_env_get_cpu(CPUSW64State *env)
 
 #define SW64_CPU_TYPE_SUFFIX "-" TYPE_SW64_CPU
 #define SW64_CPU_TYPE_NAME(name) (name SW64_CPU_TYPE_SUFFIX)
+#define cpu_list sw64_cpu_list
 int cpu_sw64_signal_handler(int host_signum, void *pinfo, void *puc);
-int sw64_cpu_gdb_read_register(CPUState *cs, uint8_t *buf, int reg);
+int sw64_cpu_gdb_read_register(CPUState *cs, GByteArray *buf, int reg);
 int sw64_cpu_gdb_write_register(CPUState *cs, uint8_t *buf, int reg);
 bool sw64_cpu_tlb_fill(CPUState *cs, vaddr address, int size,
 		      MMUAccessType access_type, int mmu_idx,
@@ -250,6 +255,7 @@ void sw64_cpu_do_unaligned_access(CPUState *cs, vaddr addr,
     uintptr_t retaddr) QEMU_NORETURN;
 bool sw64_cpu_has_work(CPUState *cs);
 extern struct VMStateDescription vmstate_sw64_cpu;
+void sw64_cpu_list(void);
 
 /* SW64-specific interrupt pending bits */
 #define CPU_INTERRUPT_TIMER CPU_INTERRUPT_TGT_EXT_0
@@ -257,7 +263,7 @@ extern struct VMStateDescription vmstate_sw64_cpu;
 #define CPU_INTERRUPT_MCHK CPU_INTERRUPT_TGT_EXT_2
 #define CPU_INTERRUPT_PCIE CPU_INTERRUPT_TGT_EXT_3
 #define CPU_INTERRUPT_WAKEUP CPU_INTERRUPT_TGT_EXT_3
-#define CPU_INTERRUPT_SLAVE CPU_INTERRUPT_TGT_EXT_4
+#define CPU_INTERRUPT_IINM CPU_INTERRUPT_TGT_EXT_4
 
 #define cpu_signal_handler cpu_sw64_signal_handler
 #define CPU_RESOLVING_TYPE TYPE_SW64_CPU
@@ -285,18 +291,34 @@ enum {
         SWCSR(DTB_IU,           0x45),
         SWCSR(DTB_IS,           0x46),
         SWCSR(II_REQ,           0x82),
-
-        SWCSR(PTBR,             0x8),
-        SWCSR(PRI_BASE,         0x10),
-        SWCSR(TIMER_CTL,        0x2a),
-	SWCSR(TIMER_TH,      	0x2b),
-        SWCSR(INT_STAT,         0x30),
-        SWCSR(INT_CLR,          0x31),
-        SWCSR(IER,              0x32),
+/* core3 csr */
+        SWCSR(C3_PTBR,          0x8),
+        SWCSR(C3_PRI_BASE,      0x10),
+        SWCSR(C3_UPCR,          0x22),
+        SWCSR(C3_TIMER_CTL,     0x2a),
+        SWCSR(C3_TIMER_TH,      0x2b),
+        SWCSR(C3_INT_STAT,      0x30),
+        SWCSR(C3_INT_CLR,       0x31),
+        SWCSR(C3_IER,           0x32),
         SWCSR(INT_PCI_INT,      0x33),
-        SWCSR(DVA,              0x4e),
-	SWCSR(SOFT_CID,         0xc9),
-	SWCSR(SHTCLOCK,         0xca),
+        SWCSR(C3_DVA,           0x4e),
+        SWCSR(C3_DTB_PCR,       0x47),
+/* core4 csr */
+        SWCSR(C4_PRI_BASE,      0xf),
+        SWCSR(C4_UPCR,          0x15),
+        SWCSR(INT_EN,           0x1a),
+        SWCSR(C4_INT_STAT,      0x1b),
+        SWCSR(C4_INT_CLR,       0x1c),
+        SWCSR(PCIE_INT,         0x21),
+        SWCSR(C4_TIMER_TH,      0x23),
+        SWCSR(C4_TIMER_CTL,     0x24),
+        SWCSR(IINM,             0x2f),
+        SWCSR(C4_DVA,           0x54),
+        SWCSR(C4_DTB_UPCR,      0x58),
+        SWCSR(C4_PTBR_SYS,      0x68),
+        SWCSR(C4_PTBR_USR,      0x69),
+        SWCSR(SOFT_CID,         0xc9),
+        SWCSR(SHTCLOCK,         0xca),
 };
 
 #include "exec/cpu-all.h"
@@ -314,6 +336,7 @@ enum {
     EXCP_NONE,
     EXCP_HALT,
     EXCP_II0,
+    EXCP_IINM,
     EXCP_OPCDEC,
     EXCP_CALL_SYS,
     EXCP_ARITH,

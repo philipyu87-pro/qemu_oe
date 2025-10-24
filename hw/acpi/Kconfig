@@ -68,3 +68,11 @@ config ACPI_HW_REDUCED
     select ACPI
     select ACPI_MEMORY_HOTPLUG
     select ACPI_NVDIMM
+
+config ACPI_SW64_PM
+    bool
+    depends on ACPI
+
+config GPIO_SUNWAY
+    bool
+    depends on ACPI

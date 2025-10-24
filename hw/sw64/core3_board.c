@@ -1,7 +1,7 @@
 #include "qemu/osdep.h"
 #include "qapi/error.h"
 #include "cpu.h"
-#include "core.h"
+#include "hw/sw64/core.h"
 #include "hw/hw.h"
 #include "hw/boards.h"
 #include "sysemu/sysemu.h"
@@ -12,19 +12,17 @@
 #include "hw/irq.h"
 #include "net/net.h"
 #include "hw/usb.h"
-#include "hw/ide/pci.h"
-#include "hw/ide/ahci.h"
 #include "sysemu/numa.h"
 #include "sysemu/kvm.h"
 #include "sysemu/cpus.h"
 #include "hw/pci/msi.h"
 #include "hw/sw64/sw64_iommu.h"
+#include "hw/sw64/sunway.h"
 #include "hw/loader.h"
 #include "hw/nvram/fw_cfg.h"
-
-#define TYPE_SWBOARD_PCI_HOST_BRIDGE "core_board-pcihost"
-#define SWBOARD_PCI_HOST_BRIDGE(obj) \
-    OBJECT_CHECK(BoardState, (obj), TYPE_SWBOARD_PCI_HOST_BRIDGE)
+#include "hw/firmware/smbios.h"
+#include "sysemu/device_tree.h"
+#include "qemu/datadir.h"
 
 #define CORE3_MAX_CPUS_MASK		0x3ff
 #define CORE3_CORES_SHIFT		10
@@ -32,67 +30,33 @@
 #define CORE3_THREADS_SHIFT		20
 #define CORE3_THREADS_MASK		0xfff
 
-#define MAX_IDE_BUS 2
-#define SW_PIN_TO_IRQ 16
+static const MemMapEntry memmap[] = {
+    [VIRT_PCIE_MMIO] =          {     0xe0000000,     0x20000000 },
+    [VIRT_MSI] =                { 0x8000fee00000,       0x100000 },
+    [VIRT_INTPU] =              { 0x802a00000000,       0x100000 },
+    [VIRT_MCU] =                { 0x803000000000,      0x1000000 },
+    [VIRT_RTC] =                { 0x804910000000,            0x8 },
+    [VIRT_FW_CFG] =             { 0x804920000000,           0x18 },
+    [VIRT_PCIE_IO_BASE] =       { 0x880000000000, 0x890000000000 },
+    [VIRT_PCIE_PIO] =           { 0x880100000000,    0x100000000 },
+    [VIRT_UART] =               { 0x8801000003f8,           0x10 },
+    [VIRT_PCIE_CFG] =           { 0x880600000000,    0x100000000 },
+    [VIRT_HIGH_PCIE_MMIO] =     { 0x888000000000,   0x8000000000 },
+};
 
-#define SW_FW_CFG_P_BASE (0x804920000000ULL)
+static const int irqmap[] = {
+    [VIRT_UART] = 12,
+    [VIRT_SUNWAY_GED] = 13,
+};
 
-typedef struct SWBoard {
-    SW64CPU *cpu[MAX_CPUS_CORE3];
-} SWBoard;
-
-typedef struct BoardState {
-    PCIHostState parent_obj;
-
-    SWBoard sboard;
-    uint64_t expire_time;
-} BoardState;
-
-typedef struct TimerState {
-    void *opaque;
-    int order;
-} TimerState;
-
-static void sw_create_fw_cfg(hwaddr addr)
+static void core3_virt_build_smbios(CORE3MachineState *core3ms)
 {
-    MachineState *ms = MACHINE(qdev_get_machine());
-    uint16_t smp_cpus = ms->smp.cpus;
-    FWCfgState *fw_cfg;
-    fw_cfg = fw_cfg_init_mem_wide(addr + 8, addr, 8, addr + 16, &address_space_memory);
-    fw_cfg_add_i16(fw_cfg, FW_CFG_NB_CPUS, smp_cpus);
-    rom_set_fw(fw_cfg);
-}
+    FWCfgState *fw_cfg = core3ms->fw_cfg;
 
-#ifndef CONFIG_KVM
-static void swboard_alarm_timer(void *opaque)
-{
-    TimerState *ts = (TimerState *)((uintptr_t)opaque);
-    BoardState *bs = (BoardState *)((uintptr_t)ts->opaque);
+    if (!fw_cfg)
+        return;
 
-    int cpu = ts->order;
-    cpu_interrupt(CPU(bs->sboard.cpu[cpu]), CPU_INTERRUPT_TIMER);
-}
-#endif
-
-static PCIINTxRoute sw_route_intx_pin_to_irq(void *opaque, int pin)
-{
-       PCIINTxRoute route;
-
-       route.mode = PCI_INTX_ENABLED;
-       route.irq = SW_PIN_TO_IRQ;
-       return route;
-}
-
-static uint64_t convert_bit(int n)
-{
-    uint64_t ret;
-
-    if (n == 64)
-        ret = 0xffffffffffffffffUL;
-    else
-	ret = (1UL << n) - 1;
-
-    return ret;
+    sw64_virt_build_smbios(fw_cfg);
 }
 
 static uint64_t mcu_read(void *opaque, hwaddr addr, unsigned size)
@@ -104,46 +68,25 @@ static uint64_t mcu_read(void *opaque, hwaddr addr, unsigned size)
     unsigned int max_cpus = ms->smp.max_cpus;
     uint64_t ret = 0;
     switch (addr) {
-    case 0x0000:
-    /* CG_ONLINE */
-        {
-            int i;
-            for (i = 0; i < smp_cpus; i = i + 4)
-                ret |= (1UL << i);
-        }
-        break;
     case 0x0080:
     /* SMP_INFO */
-	ret = (smp_threads & CORE3_THREADS_MASK) << CORE3_THREADS_SHIFT;
-	ret += (smp_cores & CORE3_CORES_MASK) << CORE3_CORES_SHIFT;
-	ret += max_cpus & CORE3_MAX_CPUS_MASK;
+	{
+	    ret = (smp_threads & CORE3_THREADS_MASK) << CORE3_THREADS_SHIFT;
+	    ret += (smp_cores & CORE3_CORES_MASK) << CORE3_CORES_SHIFT;
+	    ret += max_cpus & CORE3_MAX_CPUS_MASK;
+	}
 	break;
-    /*IO_START*/
-    case 0x1300:
-        ret = 0x1;
-        break;
-    case 0x3780:
-    /* MC_ONLINE */
-        ret = convert_bit(smp_cpus);
-        break;
-    case 0x0900:
-    /* CPUID */
-        ret = 0;
-        break;
-    case 0x1180:
-    /* LONGTIME */
-        ret = qemu_clock_get_ns(QEMU_CLOCK_HOST) / 80;
-        break;
-    case 0x4900:
-    /* MC_CONFIG */
+    case 0x0680:
+    /* INIT_CTL */
+        ret = 0x3ae0000ddd9;
         break;
     case 0x0780:
     /* CORE_ONLINE */
         ret = convert_bit(smp_cpus);
         break;
-    case 0x0680:
-    /* INIT_CTL */
-        ret = 0x000003AE00000D28;
+    case 0x3780:
+    /* MC_ONLINE */
+        ret = convert_bit(smp_cpus);
         break;
     default:
         fprintf(stderr, "Unsupported MCU addr: 0x%04lx\n", addr);
@@ -154,11 +97,13 @@ static uint64_t mcu_read(void *opaque, hwaddr addr, unsigned size)
 
 static void mcu_write(void *opaque, hwaddr addr, uint64_t val, unsigned size)
 {
-#ifndef CONFIG_KVM
 #ifdef CONFIG_DUMP_PRINTK
     uint64_t print_addr;
     uint32_t len;
     int i;
+
+    if (kvm_enabled())
+	return;
 
     if (addr == 0x40000) {
         print_addr = val & 0x7fffffff;
@@ -173,7 +118,6 @@ static void mcu_write(void *opaque, hwaddr addr, uint64_t val, unsigned size)
         free(buf);
         return;
     }
-#endif
 #endif
 }
 
@@ -196,35 +140,36 @@ static const MemoryRegionOps mcu_ops = {
 static uint64_t intpu_read(void *opaque, hwaddr addr, unsigned size)
 {
     uint64_t ret = 0;
-#ifndef CONFIG_KVM
+
+    if (kvm_enabled())
+	return ret;
+
     switch (addr) {
     case 0x180:
     /* LONGTIME */
         ret = qemu_clock_get_ns(QEMU_CLOCK_HOST) / 32;
         break;
     }
-#endif
     return ret;
 }
 
 static void intpu_write(void *opaque, hwaddr addr, uint64_t val,
                         unsigned size)
 {
-#ifndef CONFIG_KVM
-    BoardState *bs = (BoardState *)opaque;
-    SW64CPU *cpu;
+    SW64CPU *cpu_current = SW64_CPU(current_cpu);
+
+    if (kvm_enabled())
+	return;
+
     switch (addr) {
     case 0x00:
-        val &= 0x1f;
-	cpu = bs->sboard.cpu[val];
-	cpu->env.csr[II_REQ] = 0x100000;
-	cpu_interrupt(CPU(cpu),CPU_INTERRUPT_II0);
-	break;
+        cpu_interrupt(qemu_get_cpu(val & 0x3f), CPU_INTERRUPT_II0);
+        cpu_current->env.csr[II_REQ] &= ~(1 << 20);
+        break;
     default:
         fprintf(stderr, "Unsupported IPU addr: 0x%04lx\n", addr);
         break;
     }
-#endif
 }
 
 static const MemoryRegionOps intpu_ops = {
@@ -243,309 +188,227 @@ static const MemoryRegionOps intpu_ops = {
         },
 };
 
-static MemTxResult msi_read(void *opaque, hwaddr addr,
-				uint64_t *data, unsigned size,
-				MemTxAttrs attrs)
+static void create_fdt_misc_platform(CORE3MachineState *c3ms)
 {
-     return MEMTX_OK;
+    char *nodename;
+    MachineState *ms = MACHINE(c3ms);
+
+    nodename = g_strdup_printf("/soc/misc_platform@0");
+    qemu_fdt_add_subnode(ms->fdt, nodename);
+    qemu_fdt_setprop_string(ms->fdt, nodename,
+                            "compatible", "sunway,misc-platform");
+    qemu_fdt_setprop_cell(ms->fdt, nodename, "numa-node-id", 0);
+    qemu_fdt_setprop_sized_cells(ms->fdt, nodename, "sunway,spbu_base",
+                                 2, c3ms->memmap[VIRT_MCU].base);
+    qemu_fdt_setprop_sized_cells(ms->fdt, nodename, "sunway,intpu_base",
+                                 2, c3ms->memmap[VIRT_INTPU].base);
+    g_free(nodename);
 }
 
-MemTxResult msi_write(void *opaque, hwaddr addr,
-                      uint64_t value, unsigned size,
-                      MemTxAttrs attrs)
+static void core3_create_fdt(CORE3MachineState *c3ms)
 {
-#ifdef CONFIG_KVM
-    int ret = 0;
-    MSIMessage msg = {};
+    uint32_t intc_phandle;
+    MachineState *ms = MACHINE(c3ms);
 
-    msg.address = (uint64_t) addr + 0x8000fee00000;
-    msg.data = (uint32_t) value;
+    if (ms->dtb) {
+        char *filename;
 
-    ret = kvm_irqchip_send_msi(kvm_state, msg);
-    if (ret < 0) {
-        fprintf(stderr, "KVM: injection failed, MSI lost (%s)\n",
-                strerror(-ret));
-    }
-#endif
-    return MEMTX_OK;
-}
-
-static const MemoryRegionOps msi_ops = {
-   .read_with_attrs = msi_read,
-   .write_with_attrs = msi_write,
-   .endianness = DEVICE_LITTLE_ENDIAN,
-   .valid =
-       {
-           .min_access_size = 1,
-           .max_access_size = 8,
-       },
-   .impl =
-       {
-           .min_access_size = 1,
-           .max_access_size = 8,
-       },
-};
-
-static uint64_t rtc_read(void *opaque, hwaddr addr, unsigned size)
-{
-    uint64_t val = get_clock_realtime() / NANOSECONDS_PER_SECOND;
-    return val;
-}
-
-static void rtc_write(void *opaque, hwaddr addr, uint64_t val,
-                      unsigned size)
-{
-}
-
-static const MemoryRegionOps rtc_ops = {
-    .read = rtc_read,
-    .write = rtc_write,
-    .endianness = DEVICE_LITTLE_ENDIAN,
-    .valid =
-        {
-            .min_access_size = 1,
-            .max_access_size = 8,
-        },
-    .impl =
-        {
-            .min_access_size = 1,
-            .max_access_size = 8,
-        },
-};
-
-static uint64_t ignore_read(void *opaque, hwaddr addr, unsigned size)
-{
-    return 1;
-}
-
-static void ignore_write(void *opaque, hwaddr addr, uint64_t v, unsigned size)
-{
-}
-
-const MemoryRegionOps core3_pci_ignore_ops = {
-    .read = ignore_read,
-    .write = ignore_write,
-    .endianness = DEVICE_LITTLE_ENDIAN,
-    .valid =
-        {
-            .min_access_size = 1,
-            .max_access_size = 8,
-        },
-    .impl =
-        {
-            .min_access_size = 1,
-            .max_access_size = 8,
-        },
-};
-
-static uint64_t config_read(void *opaque, hwaddr addr, unsigned size)
-{
-    PCIBus *b = opaque;
-    uint32_t trans_addr = 0;
-    trans_addr |= ((addr >> 16) & 0xffff) << 8;
-    trans_addr |= (addr & 0xff);
-    return pci_data_read(b, trans_addr, size);
-}
-
-static void config_write(void *opaque, hwaddr addr, uint64_t val,
-                         unsigned size)
-{
-    PCIBus *b = opaque;
-    uint32_t trans_addr = 0;
-    trans_addr |= ((addr >> 16) & 0xffff) << 8;
-    trans_addr |= (addr & 0xff);
-    pci_data_write(b, trans_addr, val, size);
-}
-
-const MemoryRegionOps core3_pci_config_ops = {
-    .read = config_read,
-    .write = config_write,
-    .endianness = DEVICE_LITTLE_ENDIAN,
-    .valid =
-        {
-            .min_access_size = 1,
-            .max_access_size = 8,
-        },
-    .impl =
-        {
-            .min_access_size = 1,
-            .max_access_size = 8,
-        },
-};
-
-static void cpu_irq_change(SW64CPU *cpu, uint64_t req)
-{
-    if (cpu != NULL) {
-        CPUState *cs = CPU(cpu);
-        if (req)
-            cpu_interrupt(cs, CPU_INTERRUPT_HARD);
-        else
-            cpu_reset_interrupt(cs, CPU_INTERRUPT_HARD);
-    }
-}
-
-static void swboard_set_irq(void *opaque, int irq, int level)
-{
-    BoardState *bs = opaque;
-    SW64CPU *cpu;
-    int i;
-
-    if (kvm_enabled()) {
-        if (level == 0)
-            return;
-        kvm_set_irq(kvm_state, irq, level);
-        return;
-    }
-
-    for (i = 0; i < 1; i++) {
-        cpu = bs->sboard.cpu[i];
-        if (cpu != NULL) {
-            CPUState *cs = CPU(cpu);
-            if (level)
-                cpu_interrupt(cs, CPU_INTERRUPT_PCIE);
-            else
-                cpu_reset_interrupt(cs, CPU_INTERRUPT_PCIE);
+        filename = qemu_find_file(QEMU_FILE_TYPE_BIOS, ms->dtb);
+        if (!filename) {
+            fprintf(stderr, "Couldn't open dtb file %s\n", ms->dtb);
+            exit(1);
         }
+
+        ms->fdt = load_device_tree(ms->dtb, &c3ms->fdt_size);
+        if (!ms->fdt) {
+            error_report("load_device_tree() failed");
+            exit(1);
+        }
+    } else {
+        ms->fdt = create_device_tree(&c3ms->fdt_size);
+        if (!ms->fdt) {
+            error_report("create_device_tree() failed");
+            exit(1);
+        }
+
+        qemu_fdt_setprop_string(ms->fdt, "/", "compatible", "sunway,chip3");
+        qemu_fdt_setprop_string(ms->fdt, "/", "model", "chip3");
+        qemu_fdt_setprop_cell(ms->fdt, "/", "#address-cells", 0x2);
+        qemu_fdt_setprop_cell(ms->fdt, "/", "#size-cells", 0x2);
+
+        qemu_fdt_add_subnode(ms->fdt, "/chosen");
+
+        qemu_fdt_add_subnode(ms->fdt, "/soc");
+        qemu_fdt_setprop_string(ms->fdt, "/soc", "compatible", "simple-bus");
+        qemu_fdt_setprop_cell(ms->fdt, "/soc", "#address-cells", 0x2);
+        qemu_fdt_setprop_cell(ms->fdt, "/soc", "#size-cells", 0x2);
+        qemu_fdt_setprop(ms->fdt, "/soc", "ranges", NULL, 0);
+
+        intc_phandle = qemu_fdt_alloc_phandle(ms->fdt);
+        qemu_fdt_add_subnode(ms->fdt, "/soc/interrupt-controller");
+        qemu_fdt_setprop_string(ms->fdt, "/soc/interrupt-controller",
+                                "compatible", "sw64,pintc_vt");
+        qemu_fdt_setprop(ms->fdt, "/soc/interrupt-controller",
+                         "interrupt-controller", NULL, 0);
+        qemu_fdt_setprop_cell(ms->fdt, "/soc/interrupt-controller",
+                              "sw64,node", 0);
+        qemu_fdt_setprop_cell(ms->fdt, "/soc/interrupt-controller",
+                              "sw64,irq-num", 16);
+        qemu_fdt_setprop_cell(ms->fdt, "/soc/interrupt-controller",
+                              "sw64,ver", 0x1);
+        qemu_fdt_setprop_cell(ms->fdt, "/soc/interrupt-controller",
+                              "#interrupt-cells", 0x1);
+        qemu_fdt_setprop_cell(ms->fdt, "/soc/interrupt-controller",
+                              "phandle", intc_phandle);
+
+        qemu_fdt_add_subnode(ms->fdt, "/soc/serial0@8801");
+        qemu_fdt_setprop_cell(ms->fdt, "/soc/serial0@8801",
+                              "#address-cells", 0x2);
+        qemu_fdt_setprop_cell(ms->fdt, "/soc/serial0@8801",
+                              "#size-cells", 0x2);
+        qemu_fdt_setprop_string(ms->fdt, "/soc/serial0@8801",
+                                "compatible", "ns16550a");
+        qemu_fdt_setprop_sized_cells(ms->fdt, "/soc/serial0@8801", "reg",
+                                     2, c3ms->memmap[VIRT_UART].base,
+                                     2, c3ms->memmap[VIRT_UART].size);
+        qemu_fdt_setprop_cell(ms->fdt, "/soc/serial0@8801",
+                              "interrupt-parent", intc_phandle);
+        qemu_fdt_setprop_cell(ms->fdt, "/soc/serial0@8801",
+                              "interrupts", c3ms->irqmap[VIRT_UART]);
+        qemu_fdt_setprop_cell(ms->fdt, "/soc/serial0@8801", "reg-shift", 0x0);
+        qemu_fdt_setprop_cell(ms->fdt, "/soc/serial0@8801",
+                              "reg-io-width", 0x1);
+        qemu_fdt_setprop_cell(ms->fdt, "/soc/serial0@8801",
+                              "clock-frequency", 24000000);
+        qemu_fdt_setprop_string(ms->fdt, "/soc/serial0@8801",
+                                "status", "okay");
     }
+        create_fdt_misc_platform(c3ms);
 }
 
-static int swboard_map_irq(PCIDevice *d, int irq_num)
+static void core3_cpus_init(MachineState *ms)
 {
-    /* In fact,the return value is the interrupt type passed to kernel,
-     * so it must keep same with the type in do_entInt in kernel.
-     */
-    return 16;
-}
-
-static void serial_set_irq(void *opaque, int irq, int level)
-{
-    BoardState *bs = (BoardState *)opaque;
-    MachineState *ms = MACHINE(qdev_get_machine());
-    unsigned int smp_cpus = ms->smp.cpus;
     int i;
-    if (level == 0)
-        return;
-    if (kvm_enabled()) {
-        kvm_set_irq(kvm_state, irq, level);
-        return;
-    }
-    for (i = 0; i < smp_cpus; i++) {
-        if (bs->sboard.cpu[i])
-            cpu_irq_change(bs->sboard.cpu[i], 1);
+    const CPUArchIdList *possible_cpus;
+    MachineClass *mc = MACHINE_GET_CLASS(ms);
+
+    possible_cpus = mc->possible_cpu_arch_ids(ms);
+    for (i = 0; i < ms->smp.cpus; i++) {
+        sw64_new_cpu("core3-sw64-cpu", possible_cpus->cpus[i].arch_id, &error_fatal);
     }
 }
 
-void core3_board_init(SW64CPU *cpus[MAX_CPUS], MemoryRegion *ram)
+void core3_board_init(MachineState *ms)
 {
-    DeviceState *dev;
-    BoardState *bs;
-#ifndef CONFIG_KVM
-    TimerState *ts;
-#endif
-    MemoryRegion *io_mcu = g_new(MemoryRegion, 1);
-    MemoryRegion *io_intpu = g_new(MemoryRegion, 1);
-    MemoryRegion *msi_ep = g_new(MemoryRegion, 1);
-    qemu_irq serial_irq;
-    uint64_t MB = 1024 * 1024;
-    MemoryRegion *mem_ep = g_new(MemoryRegion, 1);
-    MemoryRegion *mem_ep64 = g_new(MemoryRegion, 1);
-    MemoryRegion *conf_piu0 = g_new(MemoryRegion, 1);
-    MemoryRegion *io_ep = g_new(MemoryRegion, 1);
-    MemoryRegion *io_rtc = g_new(MemoryRegion, 1);
-    MachineState *ms = MACHINE(qdev_get_machine());
-    unsigned int smp_cpus = ms->smp.cpus;
-
+    CORE3MachineState *core3ms = CORE3_MACHINE(ms);
+    DeviceState *dev = qdev_new(TYPE_CORE3_BOARD);
+    BoardState *bs = CORE3_BOARD(dev);
+    PCIHostState *phb = PCI_HOST_BRIDGE(dev);
     PCIBus *b;
-    PCIHostState *phb;
-    uint64_t GB = 1024 * MB;
 
-    int i;
-    dev = qdev_new(TYPE_SWBOARD_PCI_HOST_BRIDGE);
-    phb = PCI_HOST_BRIDGE(dev);
-    bs = SWBOARD_PCI_HOST_BRIDGE(dev);
+    core3ms->memmap = memmap;
+    core3ms->irqmap = irqmap;
 
-#ifdef CONFIG_KVM
-    if (kvm_has_gsi_routing())
-        msi_nonbroken = true;
-#endif
+    /* Create device tree */
+    core3_create_fdt(core3ms);
 
-    for (i = 0; i < smp_cpus; ++i) {
-        if (cpus[i] == NULL)
-	    continue;
-        bs->sboard.cpu[i] = cpus[i];
-#ifndef CONFIG_KVM
-	ts = g_new(TimerState, 1);
-        ts->opaque = (void *) ((uintptr_t)bs);
-        ts->order = i;
-	cpus[i]->alarm_timer = timer_new_ns(QEMU_CLOCK_VIRTUAL, &swboard_alarm_timer, ts);
-#endif
+    core3_cpus_init(ms);
+
+    if (kvm_enabled()) {
+        if (kvm_has_gsi_routing())
+            msi_nonbroken = true;
     }
-    memory_region_add_subregion(get_system_memory(), 0, ram);
+    else
+	sw64_create_alarm_timer(ms, bs);
 
-    memory_region_init_io(io_mcu, NULL, &mcu_ops, bs, "io_mcu", 16 * MB);
-    memory_region_add_subregion(get_system_memory(), 0x803000000000ULL, io_mcu);
+    memory_region_add_subregion(get_system_memory(), 0, ms->ram);
 
-    memory_region_init_io(io_intpu, NULL, &intpu_ops, bs, "io_intpu", 1 * MB);
-    memory_region_add_subregion(get_system_memory(), 0x802a00000000ULL,
-                                io_intpu);
+    memory_region_init_io(&bs->io_mcu, NULL, &mcu_ops, bs, "io_mcu",
+                          memmap[VIRT_MCU].size);
+    memory_region_add_subregion(get_system_memory(), memmap[VIRT_MCU].base,
+                                &bs->io_mcu);
 
-    memory_region_init_io(msi_ep, NULL, &msi_ops, bs, "msi_ep", 1 * MB);
-    memory_region_add_subregion(get_system_memory(), 0x8000fee00000ULL, msi_ep);
+    memory_region_init_io(&bs->io_intpu, NULL, &intpu_ops, bs, "io_intpu",
+                          memmap[VIRT_INTPU].size);
+    memory_region_add_subregion(get_system_memory(), memmap[VIRT_INTPU].base,
+                                &bs->io_intpu);
 
-    memory_region_init(mem_ep, OBJECT(bs), "pci0-mem", 0x890000000000ULL);
-    memory_region_add_subregion(get_system_memory(), 0x880000000000ULL, mem_ep);
+    memory_region_init_io(&bs->msi_ep, NULL, &msi_ops, bs, "msi_ep",
+                          memmap[VIRT_MSI].size);
+    memory_region_add_subregion(get_system_memory(), memmap[VIRT_MSI].base,
+                                &bs->msi_ep);
 
-    memory_region_init_alias(mem_ep64, NULL, "mem_ep64", mem_ep, 0x888000000000ULL, 1ULL << 39);
-    memory_region_add_subregion(get_system_memory(), 0x888000000000ULL, mem_ep64);
+    memory_region_init(&bs->mem_ep, OBJECT(bs), "pci0-mem",
+                       memmap[VIRT_PCIE_IO_BASE].size);
+    memory_region_add_subregion(get_system_memory(),
+                                memmap[VIRT_PCIE_IO_BASE].base, &bs->mem_ep);
 
-    memory_region_init_io(io_ep, OBJECT(bs), &core3_pci_ignore_ops, NULL,
-                          "pci0-io-ep", 4 * GB);
+    memory_region_init_alias(&bs->mem_ep64, NULL, "mem_ep64", &bs->mem_ep,
+                             memmap[VIRT_HIGH_PCIE_MMIO].base,
+                             memmap[VIRT_HIGH_PCIE_MMIO].size);
+    memory_region_add_subregion(get_system_memory(),
+                                memmap[VIRT_HIGH_PCIE_MMIO].base, &bs->mem_ep64);
 
-    memory_region_add_subregion(get_system_memory(), 0x880100000000ULL, io_ep);
-    b = pci_register_root_bus(dev, "pcie.0", swboard_set_irq, swboard_map_irq, bs,
-                         mem_ep, io_ep, 0, 537, TYPE_PCIE_BUS);
+    memory_region_init_io(&bs->io_ep, OBJECT(bs), &sw64_pci_ignore_ops, NULL,
+                          "pci0-io-ep", memmap[VIRT_PCIE_PIO].size);
+    memory_region_add_subregion(get_system_memory(), memmap[VIRT_PCIE_PIO].base,
+                                &bs->io_ep);
+
+    b = pci_register_root_bus(dev, "pcie.0", sw64_board_set_irq,
+                              sw64_board_map_irq, bs,
+                              &bs->mem_ep, &bs->io_ep, 0, 537, TYPE_PCIE_BUS);
     phb->bus = b;
     sysbus_realize_and_unref(SYS_BUS_DEVICE(dev), &error_fatal);
-    pci_bus_set_route_irq_fn(b, sw_route_intx_pin_to_irq);
-    memory_region_init_io(conf_piu0, OBJECT(bs), &core3_pci_config_ops, b,
-                          "pci0-ep-conf-io", 4 * GB);
-    memory_region_add_subregion(get_system_memory(), 0x880600000000ULL,
-                                conf_piu0);
-    memory_region_init_io(io_rtc, OBJECT(bs), &rtc_ops, b,
-                          "sw64-rtc", 0x08ULL);
-    memory_region_add_subregion(get_system_memory(), 0x804910000000ULL,
-                                io_rtc);
-#ifdef SW64_VT_IOMMU
+    pci_bus_set_route_irq_fn(b, sw64_route_intx_pin_to_irq);
+    memory_region_init_io(&bs->conf_piu0, OBJECT(bs), &sw64_pci_config_ops, b,
+                          "pci0-ep-conf-io", memmap[VIRT_PCIE_CFG].size);
+    memory_region_add_subregion(get_system_memory(), memmap[VIRT_PCIE_CFG].base,
+                                &bs->conf_piu0);
+    sw64_init_rtc_base_info();
+    memory_region_init_io(&bs->io_rtc, OBJECT(bs), &rtc_ops, b,
+                          "sw64-rtc", memmap[VIRT_RTC].size);
+    memory_region_add_subregion(get_system_memory(), memmap[VIRT_RTC].base,
+                                &bs->io_rtc);
+    object_property_add_tm(OBJECT(core3ms), "rtc-time", rtc_get_time);
+#ifdef CONFIG_SW64_VT_IOMMU
     sw64_vt_iommu_init(b);
 #endif
-    for (i = 0; i < nb_nics; i++) {
-        pci_nic_init_nofail(&nd_table[i], b, "e1000", NULL);
-    }
 
-    pci_vga_init(b);
-#define MAX_SATA_PORTS 6
-    PCIDevice *ahci;
-    DriveInfo *hd[MAX_SATA_PORTS];
-    ahci = pci_create_simple_multifunction(b, PCI_DEVFN(0x1f, 0), true,
-                                TYPE_ICH9_AHCI);
-    g_assert(MAX_SATA_PORTS == ahci_get_num_ports(ahci));
-    ide_drive_get(hd, ahci_get_num_ports(ahci));
-    ahci_ide_create_devs(ahci, hd);
+    sw64_create_pcie(bs, b, phb);
 
-    serial_irq = qemu_allocate_irq(serial_set_irq, bs, 12);
-    if (serial_hd(0)) {
-        serial_mm_init(get_system_memory(), 0x3F8 + 0x880100000000ULL, 0,
-                       serial_irq, (1843200 >> 4), serial_hd(0),
-                       DEVICE_LITTLE_ENDIAN);
-    }
-    pci_create_simple(phb->bus, -1, "nec-usb-xhci");
-    sw_create_fw_cfg(SW_FW_CFG_P_BASE);
+    core3ms->fw_cfg = sw64_create_fw_cfg(memmap[VIRT_FW_CFG].base,
+                                         memmap[VIRT_FW_CFG].size);
+    rom_set_fw(core3ms->fw_cfg);
+
+    core3_virt_build_smbios(core3ms);
+}
+
+static Property core3_main_pci_host_props[] = {
+    DEFINE_PROP_UINT32("ofw-addr", BoardState, ofw_addr, 0),
+    DEFINE_PROP_END_OF_LIST()
+};
+
+static char *core3_main_ofw_unit_address(const SysBusDevice *dev)
+{
+    BoardState *s = CORE3_BOARD(dev);
+    return g_strdup_printf("%x", s->ofw_addr);
+}
+
+static void core3_board_pcihost_class_init(ObjectClass *obj, void *data)
+{
+    DeviceClass *dc = DEVICE_CLASS(obj);
+    SysBusDeviceClass *sbc = SYS_BUS_DEVICE_CLASS(obj);
+
+    dc->props_ = core3_main_pci_host_props;
+    dc->fw_name = "pci";
+    sbc->explicit_ofw_unit_address = core3_main_ofw_unit_address;
 }
 
 static const TypeInfo swboard_pcihost_info = {
-    .name = TYPE_SWBOARD_PCI_HOST_BRIDGE,
+    .name = TYPE_CORE3_BOARD,
     .parent = TYPE_PCI_HOST_BRIDGE,
     .instance_size = sizeof(BoardState),
+    .class_init = core3_board_pcihost_class_init,
 };
 
 static void swboard_register_types(void)
