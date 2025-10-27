@@ -23,6 +23,8 @@
 #include "sysemu/kvm_int.h"
 #include "kvm_arm.h"
 #include "cpu.h"
+#include "cpu-custom.h"
+#include "cpu-sysregs.h"
 #include "trace.h"
 #include "internals.h"
 #include "hw/pci/pci.h"
@@ -35,6 +37,51 @@
 #include "qapi/visitor.h"
 #include "qemu/log.h"
 
+/*
+ * SMMCC KVM Vendor hypercall definitions.
+ * ToDo: Include using update-linux-headers.sh
+ */
+#define ARM_SMCCC_FAST_CALL             _AC(1,U)
+#define ARM_SMCCC_TYPE_SHIFT            31
+
+#define ARM_SMCCC_SMC_32                0
+#define ARM_SMCCC_SMC_64                1
+#define ARM_SMCCC_CALL_CONV_SHIFT       30
+
+#define ARM_SMCCC_OWNER_MASK            0x3F
+#define ARM_SMCCC_OWNER_SHIFT           24
+
+#define ARM_SMCCC_FUNC_MASK             0xFFFF
+
+#define ARM_SMCCC_OWNER_VENDOR_HYP      6
+
+
+#define ARM_SMCCC_KVM_FUNC_DISCOVER_IMPL_VER    64
+#define ARM_SMCCC_KVM_FUNC_DISCOVER_IMPL_CPUS   65
+
+#define ARM_SMCCC_CALL_VAL(type, calling_convention, owner, func_num) \
+        (((type) << ARM_SMCCC_TYPE_SHIFT) | \
+        ((calling_convention) << ARM_SMCCC_CALL_CONV_SHIFT) | \
+        (((owner) & ARM_SMCCC_OWNER_MASK) << ARM_SMCCC_OWNER_SHIFT) | \
+        ((func_num) & ARM_SMCCC_FUNC_MASK))
+
+#define ARM_SMCCC_VENDOR_HYP_KVM_DISCOVER_IMPL_VER_FUNC_ID              \
+        ARM_SMCCC_CALL_VAL(ARM_SMCCC_FAST_CALL,                         \
+                           ARM_SMCCC_SMC_64,                            \
+                           ARM_SMCCC_OWNER_VENDOR_HYP,                  \
+                           ARM_SMCCC_KVM_FUNC_DISCOVER_IMPL_VER)
+
+#define ARM_SMCCC_VENDOR_HYP_KVM_DISCOVER_IMPL_CPUS_FUNC_ID             \
+        ARM_SMCCC_CALL_VAL(ARM_SMCCC_FAST_CALL,                         \
+                           ARM_SMCCC_SMC_64,                            \
+                           ARM_SMCCC_OWNER_VENDOR_HYP,                  \
+                           ARM_SMCCC_KVM_FUNC_DISCOVER_IMPL_CPUS)
+
+#define SMCCC_RET_SUCCESS                       0
+#define SMCCC_RET_NOT_SUPPORTED                 -1
+#define SMCCC_RET_NOT_REQUIRED                  -2
+#define SMCCC_RET_INVALID_PARAMETER             -3
+
 const KVMCapabilityInfo kvm_arch_required_capabilities[] = {
     KVM_CAP_LAST_INFO
 };
@@ -42,6 +89,7 @@ const KVMCapabilityInfo kvm_arch_required_capabilities[] = {
 static bool cap_has_mp_state;
 static bool cap_has_inject_serror_esr;
 static bool cap_has_inject_ext_dabt;
+static int cap_writable_id_regs;
 
 static ARMHostCPUFeatures arm_host_cpu_features;
 
@@ -171,13 +219,13 @@ void kvm_arm_destroy_scratch_host_vcpu(int *fdarray)
     }
 }
 
-void kvm_arm_set_cpu_features_from_host(ARMCPU *cpu)
+void kvm_arm_set_cpu_features_from_host(ARMCPU *cpu, bool exhaustive)
 {
     CPUARMState *env = &cpu->env;
 
     if (!arm_host_cpu_features.dtb_compatible) {
         if (!kvm_enabled() ||
-            !kvm_arm_get_host_cpu_features(&arm_host_cpu_features)) {
+            !kvm_arm_get_host_cpu_features(cpu, &arm_host_cpu_features, exhaustive)) {
             /* We can't report this error yet, so flag that we need to
              * in arm_cpu_realizefn().
              */
@@ -191,6 +239,37 @@ void kvm_arm_set_cpu_features_from_host(ARMCPU *cpu)
     cpu->dtb_compatible = arm_host_cpu_features.dtb_compatible;
     cpu->isar = arm_host_cpu_features.isar;
     env->features = arm_host_cpu_features.features;
+}
+
+int kvm_arm_get_writable_id_regs(ARMCPU *cpu, IdRegMap *idregmap)
+{
+    struct reg_mask_range range = {
+        .range = 0, /* up to now only a single range is supported */
+        .addr = (uint64_t)idregmap,
+    };
+    int ret;
+
+    if (!kvm_enabled()) {
+        cpu->writable_id_regs = WRITABLE_ID_REGS_NOT_DISCOVERABLE;
+        return -ENOSYS;
+    }
+
+    cap_writable_id_regs =
+        kvm_check_extension(kvm_state, KVM_CAP_ARM_SUPPORTED_REG_MASK_RANGES);
+
+    if (!cap_writable_id_regs ||
+        !(cap_writable_id_regs & (1 << KVM_ARM_FEATURE_ID_RANGE))) {
+        cpu->writable_id_regs = WRITABLE_ID_REGS_NOT_DISCOVERABLE;
+        return -ENOSYS;
+    }
+
+    ret = kvm_vm_ioctl(kvm_state, KVM_ARM_GET_REG_WRITABLE_MASKS, &range);
+    if (ret) {
+        cpu->writable_id_regs = WRITABLE_ID_REGS_FAILED;
+        return ret;
+     }
+    cpu->writable_id_regs = WRITABLE_ID_REGS_AVAIL;
+    return ret;
 }
 
 static bool kvm_no_adjvtime_get(Object *obj, Error **errp)
@@ -358,6 +437,16 @@ int kvm_arch_init(MachineState *ms, KVMState *s)
     ret = kvm_arm_rme_init(ms);
     if (ret) {
         error_report("Failed to enable RME: %s", strerror(-ret));
+    }
+    
+    if (kvm_arm_set_smccc_filter(ARM_SMCCC_VENDOR_HYP_KVM_DISCOVER_IMPL_VER_FUNC_ID,
+                                 KVM_SMCCC_FILTER_FWD_TO_USER)) {
+        error_report("ARM_SMCCC_KVM_FUNC_DISCOVER_IMPL_VER fwd filter install failed");
+    }
+
+    if (kvm_arm_set_smccc_filter(ARM_SMCCC_VENDOR_HYP_KVM_DISCOVER_IMPL_CPUS_FUNC_ID,
+                                 KVM_SMCCC_FILTER_FWD_TO_USER)) {
+        error_report("ARM_SMCCC_KVM_FUNC_DISCOVER_IMPL_CPUS fwd filter install failed");
     }
 
     return ret;
@@ -695,7 +784,7 @@ static void kvm_arm_configure_aa64dfr0(ARMCPU *cpu)
         return;
     }
 
-    newval = cpu->isar.id_aa64dfr0;
+    newval = GET_IDREG(&cpu->isar, ID_AA64DFR0);
     if (cpu->num_bps) {
         uint64_t ctx_cmps = FIELD_EX64(newval, ID_AA64DFR0, CTX_CMPS);
 
@@ -763,6 +852,39 @@ static void kvm_arm_configure_vcpu_regs(ARMCPU *cpu)
 {
     kvm_arm_configure_aa64dfr0(cpu);
     kvm_arm_configure_pmcr(cpu);
+}
+
+void kvm_arm_writable_idregs_to_cpreg_list(ARMCPU *cpu)
+{
+    if (!cpu->writable_map) {
+        return;
+    }
+    for (int i = 0; i < NR_ID_REGS; i++) {
+        uint64_t writable_mask = cpu->writable_map->regs[i];
+        uint64_t *cpreg;
+
+        if (writable_mask) {
+            uint64_t previous, new;
+            int idx = kvm_idx_to_idregs_idx(i);
+            ARM64SysReg *sysregdesc;
+            uint32_t sysreg;
+
+            if (idx == -1) {
+                /* sysreg writable, but we don't know it */
+                continue;
+            }
+            sysregdesc = &arm64_id_regs[idx];
+            sysreg = sysregdesc->sysreg;
+            cpreg = kvm_arm_get_cpreg_ptr(cpu, idregs_sysreg_to_kvm_reg(sysreg));
+            previous = *cpreg;
+            new = cpu->isar.idregs[idx];
+            if (previous != new) {
+                *cpreg = new;
+                trace_kvm_arm_writable_idregs_to_cpreg_list(sysregdesc->name,
+                                                            previous, new);
+            }
+        }
+    }
 }
 
 void kvm_arm_reset_vcpu(ARMCPU *cpu)
@@ -1064,6 +1186,55 @@ void kvm_arm_vm_state_change(void *opaque, bool running, RunState state)
     }
 }
 
+static bool arm_handle_smcc_kvm_vendor_hypercall(ARMCPU *cpu)
+{
+    MachineState *ms = MACHINE(qdev_get_machine());
+    CPUARMState *env = &cpu->env;
+    uint64_t param[4];
+    int idx;
+    int i;
+
+    for (i = 0; i < 4; i++) {
+        /*
+         * All PSCI functions take explicit 32-bit or native int sized
+         * arguments so we can simply zero-extend all arguments regardless
+         * of which exact function we are about to call.
+         */
+        param[i] = is_a64(env) ? env->xregs[i] : env->regs[i];
+    }
+
+    if (is_a64(env)) {
+        TargetImplCpu *target = ms->target_ipml_cpu;
+
+        switch (param[0]) {
+        case ARM_SMCCC_VENDOR_HYP_KVM_DISCOVER_IMPL_VER_FUNC_ID:
+            if (!ms->target_ipml_cpu_num) {
+                env->xregs[0] = SMCCC_RET_NOT_SUPPORTED;
+                break;
+            }
+            env->xregs[0] = SMCCC_RET_SUCCESS;
+            env->xregs[1] = PSCI_VERSION(1, 0);
+            env->xregs[2] = ms->target_ipml_cpu_num;
+            break;
+        case ARM_SMCCC_VENDOR_HYP_KVM_DISCOVER_IMPL_CPUS_FUNC_ID:
+            idx = param[1];
+            if (idx >= ms->target_ipml_cpu_num) {
+                env->xregs[0] = SMCCC_RET_INVALID_PARAMETER;
+                break;
+            }
+            env->xregs[0] = SMCCC_RET_SUCCESS;
+            env->xregs[1] = target[idx].midr;
+            env->xregs[2] = target[idx].revidr;
+            break;
+        default:
+        return false;
+        }
+    } else {
+        return false;
+    }
+    return true;
+}
+
 /**
  * kvm_arm_handle_dabt_nisv:
  * @cs: CPUState
@@ -1126,9 +1297,12 @@ static int kvm_arm_handle_hypercall(CPUState *cs, struct kvm_run *run)
         env->exception.syndrome = syn_aa64_hvc(0);
     }
     env->exception.target_el = 1;
-    qemu_mutex_lock_iothread();
-    arm_cpu_do_interrupt(cs);
-    qemu_mutex_unlock_iothread();
+
+    if (!arm_handle_smcc_kvm_vendor_hypercall(cpu)) {
+        qemu_mutex_lock_iothread();
+        arm_cpu_do_interrupt(cs);
+        qemu_mutex_unlock_iothread();
+    }
 
     /*
      * For PSCI, exit the kvm_run loop and process the work. Especially
@@ -1153,7 +1327,7 @@ int kvm_arch_handle_exit(CPUState *cs, struct kvm_run *run)
                                        run->arm_nisv.fault_ipa);
         break;
     case KVM_EXIT_HYPERCALL:
-          ret = kvm_arm_handle_hypercall(cs, run);
+        ret = kvm_arm_handle_hypercall(cs, run);
         break;
     default:
         qemu_log_mask(LOG_UNIMP, "%s: un-handled exit reason %d\n",
