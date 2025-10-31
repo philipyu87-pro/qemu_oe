@@ -320,6 +320,7 @@ typedef struct HctDevState {
     int group_fd;       /* vfio group fd */
     int group_id;       /* vfio group id */
     int lock_fd;        /* vccp flock fd for this device only */
+    bool migrate_abort_err;
 } HCTDevState;
 
 struct hct_dev_ctrl {
@@ -495,6 +496,7 @@ static Property vfio_hct_properties[] = {
     DEFINE_PROP_STRING("sysfsdev", HCTDevState, vdev.sysfsdev),
     DEFINE_PROP_STRING("dev", HCTDevState, ccp_dev_path),
     DEFINE_PROP_STRING("vsock-device", HCTDevState, vsock_device),
+    DEFINE_PROP_BOOL("migrate-abort-on-error", HCTDevState, migrate_abort_err, false),
     DEFINE_PROP_END_OF_LIST(),
 };
 
@@ -1057,10 +1059,17 @@ static int hct_migrate_precopy_notifier(NotifierWithReturn *notifier, void *data
         /* We believe that the virtual machine is not ready,
          * so terminate the live migration.
          */
-        error_setg(pnd->errp, "%s[%u] msg[3]:0x%02x, invalid.\n",
-                              __func__, __LINE__, msg[3]);
-        ms->state = MIGRATION_STATUS_CANCELLED;
-        return -1;
+        if (state->migrate_abort_err) {
+            error_setg(pnd->errp, "%s[%u] msg[3]:0x%02x invalid, notifier fail.\n",
+                                  __func__, __LINE__, msg[3]);
+            ms->state = MIGRATION_STATUS_CANCELLED;
+            return -1;
+        } else {
+            error_report("%s[%u] msg[3]:0x%02x invalid, notifier fail.\n",
+                         __func__, __LINE__, msg[3]);
+            state->migrate_support = 0;
+            return 0;
+        }
     }
 
     while (++loops <= MAX_CHECK_LOOPS) {
@@ -1070,19 +1079,35 @@ static int hct_migrate_precopy_notifier(NotifierWithReturn *notifier, void *data
         msg[3] = 0;
         ret = hct_client_send_msg(state, (char *)msg, sizeof(msg), MAX_CONNECT_LOOPS);
         if (ret != 0 || msg[0] != HCT_MIG_MSG_MAGIC) {
-            error_setg(pnd->errp, "ret:%d msg[0]:0x%x, invalid.", ret, msg[0]);
-            ms->state = MIGRATION_STATUS_CANCELLED;
-            return -1;
+            if (state->migrate_abort_err) {
+                error_setg(pnd->errp, "%s[%u] ret:%d msg[0]:0x%x invalid, notifier fail.\n",
+                                      __func__, __LINE__, ret, msg[0]);
+                ms->state = MIGRATION_STATUS_CANCELLED;
+                return -1;
+            } else {
+                error_report("%s[%u] ret:%d msg[0]:0x%x invalid, notifier fail.\n",
+                             __func__, __LINE__, ret, msg[0]);
+                state->migrate_support = 0;
+                return 0;
+            }
         } else if (msg[3] == HCT_MIG_STATE_STOPPED) {
             break;
         }
         sleep(1);
     }
     if (loops > MAX_CHECK_LOOPS) {
-        error_setg(pnd->errp, "%s[%u] loops:%d > MAX_CHECK_LOOPS:%d, will cancel.\n",
-                              __func__, __LINE__, loops, MAX_CHECK_LOOPS);
-        ms->state = MIGRATION_STATUS_CANCELLED;
-        return -1;
+        if (state->migrate_abort_err) {
+            error_setg(pnd->errp, "%s[%u] loops:%d > MAX_CHECK_LOOPS:%d,"
+                                  " the live migration will be canceled.\n",
+                                  __func__, __LINE__, loops, MAX_CHECK_LOOPS);
+            ms->state = MIGRATION_STATUS_CANCELLED;
+            return -1;
+        } else {
+            error_report("%s[%u] loops:%d > MAX_CHECK_LOOPS:%d, hct live migration fail.\n",
+                         __func__, __LINE__, loops, MAX_CHECK_LOOPS);
+            state->migrate_support = 0;
+            return 0;
+        }
     }
 
     info_report("%s: recieved HCT_MIG_MSG_ACK.", __func__);
