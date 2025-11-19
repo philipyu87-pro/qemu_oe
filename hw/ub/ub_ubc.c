@@ -26,6 +26,7 @@
 #include "hw/ub/ub.h"
 #include "hw/ub/ub_bus.h"
 #include "hw/ub/ub_ubc.h"
+#include "hw/ub/ub_ummu.h"
 #include "hw/ub/ub_config.h"
 #include "hw/ub/hisi/ubc.h"
 #include "hw/ub/hisi/ub_mem.h"
@@ -74,6 +75,27 @@ static void ub_msgq_reg_write(void *opaque, hwaddr addr, uint64_t val, unsigned 
         /* As length is under guest control, handle illegal values. */
         qemu_log("invalid argument len 0x%x val 0x%lx\n", len, val);
         return;
+    }
+
+    /* only support 1 queue */
+    switch (addr) {
+    case SQ_PI:
+        msgq_process_task(s, val);
+        break;
+    case SQ_ADDR_H:
+        msgq_sq_init(s);
+        break;
+    case CQ_ADDR_H:
+        msgq_cq_init(s);
+        break;
+    case RQ_ADDR_H:
+        msgq_rq_init(s);
+        break;
+    case MSGQ_RST:
+        msgq_handle_rst(s);
+        break;
+    default:
+        break;
     }
 }
 
@@ -412,6 +434,9 @@ static void ub_bus_controller_dev_realize(UBDevice *dev, Error **errp)
 
     dev->dev_type = UB_TYPE_IBUS_CONTROLLER;
     ub_bus_controller_dev_config_space_init(dev);
+    if (0 > ummu_associating_with_ubc(ubc)) {
+        qemu_log("failed to associating ubc with ummu. %s\n", dev->name);
+    }
 }
 
 static Property ub_bus_controller_dev_properties[] = {
