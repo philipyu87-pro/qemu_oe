@@ -625,6 +625,16 @@ BusControllerState *container_of_ubbus(UBBus *bus)
     return NULL;
 }
 
+AddressSpace *ub_device_iommu_address_space(UBDevice *dev)
+{
+    UBBus *bus = ub_get_bus(dev);
+
+    if (bus->iommu_ops && bus->iommu_ops->get_address_space) {
+        return bus->iommu_ops->get_address_space(bus, bus->iommu_opaque, dev->eid);
+    }
+    return &address_space_memory;
+}
+
 UBDevice *ub_find_device_by_id(const char *id)
 {
     BusControllerState *ubc = NULL;
@@ -898,6 +908,14 @@ static int ub_dev_init_port_info_by_cmd(Error **errp)
     return 0;
 }
 
+uint32_t ub_interrupt_id(UBDevice *udev)
+{
+    uint64_t offset = ub_cfg_offset_to_emulated_offset(UB_CFG1_CAP4_INT_TYPE2, true);
+    UbCfg1IntType2Cap *cfg1_int_cap = (UbCfg1IntType2Cap *)(udev->config + offset);
+
+    return cfg1_int_cap->interrupt_id;
+}
+
 /*
  * now all ub device add, finally setup for all ub device.
  * 1. check ub device bus instance type
@@ -916,4 +934,26 @@ int ub_dev_finally_setup(VirtMachineState *vms, Error **errp)
     ub_set_ubinfo_in_ubc_table(vms);
 
     return 0;
+}
+
+void ub_setup_iommu(UBBus *bus, const UBIOMMUOps *ops, void *opaque)
+{
+    /*
+     * If called, ub_setup_iommu() should provide a minimum set of
+     * useful callbacks for the bus.
+     */
+    bus->iommu_ops = ops;
+    bus->iommu_opaque = opaque;
+}
+
+uint32_t ub_dev_get_token_id(UBDevice *udev)
+{
+    uint64_t offset = ub_cfg_offset_to_emulated_offset(UB_CFG1_DEV_TOKEN_ID_OFFSET, true);
+    return *(uint32_t *)(udev->config + offset);
+}
+
+uint32_t ub_dev_get_ueid(UBDevice *udev)
+{
+    uint64_t offset = ub_cfg_offset_to_emulated_offset(UB_CFG0_DEV_UEID_OFFSET, true);
+    return *(uint32_t *)(udev->config + offset);
 }
