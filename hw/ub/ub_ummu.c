@@ -924,15 +924,17 @@ static void ummu_glb_int_enable(UMMUState *u, UMMUUSIVectorType type)
     } else {
         msg = ummu_get_gerror_usi_message(u);
     }
-
-    route_change = kvm_irqchip_begin_route_changes(kvm_state);
-    u->usi_virq[type] = kvm_irqchip_add_usi_route(&route_change, msg, interrupt_id, NULL);
-    trace_ummu_glb_int_enable(type, u->usi_virq[type]);
-    if (u->usi_virq[type] < 0) {
-        qemu_log("kvm irqchip failed to add usi route.\n");
-        return;
+    if (kvm_usi_via_irqfd_enabled()) {
+        qemu_log("kvm usi via irqfd enabled.\n");
+        route_change = kvm_irqchip_begin_route_changes(kvm_state);
+        u->usi_virq[type] = kvm_irqchip_add_usi_route(&route_change, msg, interrupt_id, NULL);
+        trace_ummu_glb_int_enable(type, u->usi_virq[type]);
+        if (u->usi_virq[type] < 0) {
+            qemu_log("kvm irqchip failed to add usi route.\n");
+            return;
+        }
+        kvm_irqchip_commit_route_changes(&route_change);
     }
-    kvm_irqchip_commit_route_changes(&route_change);
 }
 
 static void ummu_handle_glb_int_enable_update(UMMUState *u, UMMUUSIVectorType type,
