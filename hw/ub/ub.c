@@ -153,10 +153,8 @@ static void ub_dev_clear_cfg1(UBDevice *dev)
     cfg1_basic = (UbCfg1Basic *)(dev->config + offset);
     cfg1_basic->elr = 0;
     cfg1_basic->elr_done = 0;
-    cfg1_basic->mig_ctrl = 0;
     cfg1_basic->sys_pgs = 0;
     cfg1_basic->eid_upi_tab = 0;
-    cfg1_basic->ctp_tb_bypass = 0;
     cfg1_basic->crystal_dma_en = 0;
     cfg1_basic->dev_token_id = 0;
     cfg1_basic->bus_access_en = 0;
@@ -330,10 +328,8 @@ static void ub_init_wmask(UBDevice *ub_dev)
     cfg1_basic_wmask = (UbCfg1Basic *)(ub_dev->wmask + emulated_offset);
     memset(cfg1_basic_wmask, 0, sizeof(UbCfg1Basic));
     cfg1_basic_wmask->elr = ~0;
-    cfg1_basic_wmask->mig_ctrl = ~0;
     cfg1_basic_wmask->sys_pgs = ~0;
     cfg1_basic_wmask->eid_upi_tab = ~0UL;
-    cfg1_basic_wmask->ctp_tb_bypass = ~0;
     cfg1_basic_wmask->crystal_dma_en = ~0;
     cfg1_basic_wmask->dev_token_id = ~0;
     cfg1_basic_wmask->bus_access_en = ~0;
@@ -1525,8 +1521,6 @@ static void ub_dev_get_cfg1_info(Monitor *mon, UBDevice *udev)
                   cfg1->support_feature.bits.ers1s);
     monitor_printf(mon, "│%-24s│%-45u│\n", "cfg1:feat.ers2s",
                   cfg1->support_feature.bits.ers2s);
-    monitor_printf(mon, "│%-24s│%-45u│\n", "config1:feat.cdmas",
-                  cfg1->support_feature.bits.cdmas);
     monitor_printf(mon, "│%-24s│%-45u│\n", "config1:feat.matt_juris",
                   cfg1->support_feature.bits.matt_juris);
     for (i = 0; i < UB_NUM_REGIONS; i++) {
@@ -1536,12 +1530,6 @@ static void ub_dev_get_cfg1_info(Monitor *mon, UBDevice *udev)
     }
     monitor_printf(mon, "│%-24s│%-20u%-25u│\n", "cfg1:elr elr_done",
                   cfg1->elr, cfg1->elr_done);
-    monitor_printf(mon, "│%-24s│%-20u%-25u│\n", "cfg1:mig ctrl stat",
-                  cfg1->mig_ctrl, cfg1->mig_status);
-    monitor_printf(mon, "│%-24s│%-45u│\n", "cfg1:tpid u num",
-                  cfg1->tpid_num);
-    monitor_printf(mon, "│%-24s│%-45u│\n", "cfg1:ctp_tb_bypass",
-                  cfg1->ctp_tb_bypass);
     monitor_printf(mon, "│%-24s│%-45u│\n", "cfg1:crystal_dma_en",
                   cfg1->crystal_dma_en);
     monitor_printf(mon, "│%-24s│0x%-21lx0x%-20x│\n", "cfg1:eid_upi tab ten",
