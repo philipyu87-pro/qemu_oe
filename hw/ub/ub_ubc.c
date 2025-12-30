@@ -269,7 +269,6 @@ static void ub_bus_controller_space_cfg0_init(UBDevice *ub_dev)
     support_feature->bits.mtu_supported = 1;
     support_feature->bits.route_table_supported = SUPPORTED;
     support_feature->bits.upi_supported = SUPPORTED;
-    support_feature->bits.broker_supported = NOT_SUPPORTED;
     support_feature->bits.switch_supported = SUPPORTED;
     support_feature->bits.cc_supported = NOT_SUPPORTED;
     /* SHP CAP */
@@ -386,7 +385,6 @@ static void ub_bus_controller_w1cmask_init(UBDevice *ub_dev)
     memset(cfg0_shp_w1cmask, 0, UB_SLICE_SZ);
     for (int i = 0; i < cfg0_shp->slot_num; ++i) {
         cfg0_shp_w1cmask->slot_info[i].pp_st = ~0;
-        cfg0_shp_w1cmask->slot_info[i].pd_st = ~0;
         cfg0_shp_w1cmask->slot_info[i].pdsc_st = ~0;
     }
 }
